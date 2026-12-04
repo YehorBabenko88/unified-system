@@ -23,7 +23,7 @@ import zipfile
 
 WORKSPACE=Path(r'C:\Projects\UnifiedWorkspace')
 CACHE=WORKSPACE/'.local-runs/btc-20261102-01'
-NAMES={'unified_system':'unified-system','market_data':'strattester','math':'math','terminan':'Terminan'}
+NAMES={'unified_system':'unified-system','market_data':'bybit-cluster-grid','math':'math','terminan':'Terminan'}
 GRAPH={'unified_system':[],'market_data':['unified_system'],'math':['unified_system'],'terminan':['market_data','math']}
 ARCHIVES={'python.3.12.10.nupkg':'0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8','node-v22.23.4-win-x64.zip':'cbc74b5e0982c9dbb41525fd8fb5dcd32fbee237863f7829072f4639a1ce5f20','MinGit-2.56.0.4-64-bit.zip':'e3bf78351fe777fba47ddee5950082f8a98bb0f02604fdc7ba3ee2cb68ffa877'}
 NSSM_FILENAME='nssm-2.24-101-g897c7ad.zip'
