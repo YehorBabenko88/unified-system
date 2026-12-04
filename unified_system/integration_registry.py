@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import re
 
-MODULES=frozenset(('unified-system','bybit-cluster-grid','strattester','math','meta_analyse','Terminan'))
+MODULES=frozenset(('unified-system','bybit-cluster-grid','math','Terminan'))
 
 class RegistryRejected(ValueError):pass
 
