@@ -5,7 +5,7 @@ from unified_system import service_bootstrap
 
 class RetiredServiceRouteTests(unittest.TestCase):
     def test_retired_routes_are_rejected_before_platform_or_application_imports(self):
-        for args in (['--data-first-worker'], ['--data-first-research'], ['--module-source','grid'], ['--module-source','strattester']):
+        for args in (['--data-first-worker'], ['--data-first-research'], ['--module-source','grid'], ['--module-source','strattester'], ['--module-source','meta_analyse']):
             with self.subTest(args=args):
                 self.assertFalse(service_entry._valid_arguments(args))
     def test_only_canonical_closed_module_routes_are_valid(self):
