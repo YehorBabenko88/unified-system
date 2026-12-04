@@ -17,7 +17,7 @@ def fixture(root):
     put('runtime.json',b'{}\n');put('deps/requirements.lock',b'example==1.0\n')
     put('tools/git.exe',b'inert fixture, never executed')
     sources={}
-    repos={'unified_system':'unified-system','market_data':'strattester','terminan':'Terminan'}
+    repos={'unified_system':'unified-system','market_data':'bybit-cluster-grid','terminan':'Terminan'}
     for name in MODULE_IDS:
         put('sources/'+name+'/inert.txt',b'fixture')
         put('sources/'+name+'/empty.txt',b'')
@@ -37,10 +37,17 @@ class LabReleaseTests(unittest.TestCase):
     def test_canonical_owners_pin_real_repositories(self):
         self.assertEqual(lab.REPOSITORIES, {
             "unified_system": "YehorBabenko88/unified-system",
-            "market_data": "YehorBabenko88/strattester",
+            "market_data": "YehorBabenko88/bybit-cluster-grid",
             "math": "YehorBabenko88/math",
             "terminan": "YehorBabenko88/Terminan",
         })
+
+    def test_legacy_market_data_repository_is_rejected(self):
+        for repository in ('YehorBabenko88/strattester', 'YehorBabenko88/meta_analyse'):
+            m=copy.deepcopy(self.m)
+            m['sources']['market_data']['repository']=repository
+            with self.subTest(repository=repository),self.assertRaises(ValueError):
+                lab.verify_capsule(self.root,self.publish(m))
 
     def test_pinned_vendor_filenames_allow_internal_spaces_and_parentheses(self):
         for name in ('dependencies/site-packages/setuptools/launcher manifest.xml',
