@@ -45,7 +45,7 @@ def fixture(root):
     put('dependencies/requirements.lock', b'fixture==1.0\n')
     put('tools/git.exe', b'INERT GIT NEVER EXECUTED')
     sources = {}
-    for name, repository in [('unified_system', 'unified-system'), ('market_data', 'strattester')]:
+    for name, repository in [('unified_system', 'unified-system'), ('market_data', 'bybit-cluster-grid')]:
         raw = ('inert ' + name + '\n').encode()
         put('sources/' + name + '/module.txt', raw)
         sources[name] = dict(repository='YehorBabenko88/' + repository, root='sources/' + name,
@@ -84,6 +84,13 @@ class CollectorCapsuleTests(unittest.TestCase):
         self.assertIs(report['service_admission'], False)
         self.assertEqual(report['profile_policy'], 'RUNTIME_VALIDATION_REQUIRED')
         self.assertEqual(report['manifest'], self.m)
+
+    def test_legacy_collector_repository_rejected(self):
+        for repository in ('YehorBabenko88/strattester', 'YehorBabenko88/meta_analyse'):
+            with self.subTest(repository=repository):
+                self.m['sources']['market_data']['repository'] = repository
+                with self.assertRaises(ValueError):
+                    self.verify()
 
     def test_existing_v1_parse_and_report_contract_unchanged(self):
         old = self.root / 'old'
