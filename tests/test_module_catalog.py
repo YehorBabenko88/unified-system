@@ -50,9 +50,16 @@ class FourModuleReleaseTests(unittest.TestCase):
         self.assertEqual(set(OWNER_CAPABILITIES), set(IDS))
         capabilities = [c for xs in OWNER_CAPABILITIES.values() for c in xs]
         self.assertEqual(len(capabilities), len(set(capabilities)))
-        self.assertIn('backtesting', OWNER_CAPABILITIES['terminan'])
+        self.assertEqual(len(capabilities), 16)
+        self.assertEqual(set(OWNER_CAPABILITIES['math']), {
+            'scientific_graph_execution', 'numerical_kernels', 'strategy_execution',
+            'backtesting', 'strategy_training', 'research_result_sealing',
+            'microstructure_analytics', 'paper_session_analytics',
+        })
+        self.assertEqual(set(OWNER_CAPABILITIES['terminan']), {
+            'research_presentation', 'fleet_presentation',
+        })
         self.assertIn('release_orchestration', OWNER_CAPABILITIES['unified_system'])
-        self.assertIn('microstructure_analytics', OWNER_CAPABILITIES['terminan'])
         self.assertIn('market_capture', OWNER_CAPABILITIES['market_data'])
 
     def test_retired_identities_never_negotiate_or_install(self):
