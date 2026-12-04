@@ -20,7 +20,7 @@ FILE_LIMIT=512*1024*1024
 TOTAL_LIMIT=8*1024*1024*1024
 REPOSITORIES={
     'unified_system':'YehorBabenko88/unified-system',
-    'market_data':'YehorBabenko88/strattester',
+    'market_data':'YehorBabenko88/bybit-cluster-grid',
     'math':'YehorBabenko88/math',
     'terminan':'YehorBabenko88/Terminan',
 }
