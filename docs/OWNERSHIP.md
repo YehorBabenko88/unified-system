@@ -9,7 +9,7 @@ carry `RETIRED.md` and are to be archived.
 
 | Area | Owner (repository / path) | Others may |
 |---|---|---|
-| Bybit public market data: discovery, live trades, history backfill, archives, storage (PostgreSQL) | **Grid** `grid/` | read through Grid's read API or database views only |
+| Bybit public market data: discovery, live trades, history backfill, archives, storage (PostgreSQL) | **Grid** `grid/` | read through Grid's `/market/v1` API only |
 | Strategy backtest, research engine, strategies, experiment results | **Grid** `strattester/` | submit experiments, read results |
 | Pure numerical kernels (levels, POC/profile, order flow, walls, statistics, time series) | **Math** `python/` (`unified-math-kernels`) | import the package; no copies |
 | Paper trading engine and ledger | **Terminan** `terminan/paper*.py` | call it; Meta already does |
@@ -19,6 +19,26 @@ carry `RETIRED.md` and are to be archived.
 Rules: a module computes only in its area. Math has no I/O (its SDK test
 rejects exchange, database and trading imports). Terminan and Meta do not
 collect market data of their own once Grid serves it.
+
+## How modules talk
+
+Modules do not open each other's databases or import each other's code,
+with one exception: everyone imports the Math package (pure functions, no I/O).
+
+| Consumer | Provider | Interface |
+|---|---|---|
+| Terminan web terminal | Grid | HTTP `GET /market/v1/{instruments,candles,footprint,nodes,research}`, header `x-grid-token`; configured by `TERMINAN_GRID_URL`, `TERMINAN_GRID_TOKEN` |
+| Grid (`/market/v1/research`) | Strattester store inside Grid | read-only SQLite at `GRID_STRATTESTER_RESULTS_DB` (same repository) |
+| Grid, Terminan, Meta | Math | Python package `unified-math-kernels`, pinned by commit |
+| Meta (`meta/`) | Terminan paper engine | Python import inside the same repository |
+
+Candles above 1m are rolled up by Grid from stored 1m candles. A candle is
+`complete` once its bucket is closed in the stored data. The POC of a
+rolled-up candle comes from the summed footprint through Math. Terminan
+computes untouched H1/H4/D1 levels with Math on closed candles only.
+
+Retired repositories are referenced nowhere on `main`: CI that needed the
+old Meta sources checks out the same commit from Terminan.
 
 ## Duplicates removed on 2026-12-05
 
