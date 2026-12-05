@@ -1,2 +1,0 @@
-gh: Not Found (HTTP 404)
-gh: This API operation needs the "user" scope. To request it, run:  gh auth refresh -h github.com -s user
