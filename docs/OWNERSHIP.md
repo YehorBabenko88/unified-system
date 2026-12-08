@@ -13,8 +13,11 @@ State after the 2026-12-05 consolidation. Six repositories became four.
   `/market/v1/live` relay); its Bybit collectors, PostgreSQL storage,
   archives and Windows commissioning are gone.
 
-Both donor repositories are deleted; their history is reachable from the
-pre-dissolution commits of Grid and Terminan.
+The donor repositories still exist on GitHub; deleting them is the owner's
+decision and has not been done. Every branch head of each donor, plus its
+issues, pull requests and comments, is preserved in
+`archive/strattester-repo-20261205` (Grid) and
+`archive/meta_analyse-repo-20261205` (Terminan).
 
 ## One owner per area
 
