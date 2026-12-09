@@ -1,7 +1,7 @@
 name: Source qualification
 on:
   push:
-    branches: [main, 'codex/main-consolidation-20261209']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:

@@ -2,6 +2,9 @@
 # explicit invocation from the externally admitted phase-plan Python boundary.
 # https://learn.microsoft.com/windows/win32/api/winsvc/nf-winsvc-createservicew
 # https://learn.microsoft.com/windows/win32/api/winsvc/ns-winsvc-service_sid_info
+# Resolve only OS-owned builtins explicitly; do not rely on a profile analysis cache.
+Import-Module -Global -Name ([IO.Path]::Combine($PSHOME,'Modules','Microsoft.PowerShell.Utility','Microsoft.PowerShell.Utility.psd1')) -ErrorAction Stop
+Import-Module -Global -Name ([IO.Path]::Combine($PSHOME,'Modules','Microsoft.PowerShell.Management','Microsoft.PowerShell.Management.psd1')) -ErrorAction Stop
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $script:NativeStage='UNAVAILABLE'
