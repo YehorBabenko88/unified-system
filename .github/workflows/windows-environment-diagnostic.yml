@@ -22,15 +22,22 @@ jobs:
       - name: Exact inert tests under controlled child environments
         shell: python
         run: |
-          import sys,pathlib,unittest,json,io,contextlib
+          import sys,pathlib,unittest,json,io,contextlib,os
           sys.path.insert(0,str(pathlib.Path.cwd()))
           from unittest.mock import patch
           from unified_system import installation_service as service
           original=service._environment
           results=[]
-          for variant in ('original','system_path','system_comspec','path_and_comspec','original_repeat'):
+          for variant in ('full_environment','program_directories','processor_identity','full_repeat','original_repeat'):
             def selected():
               env=original();directory=service._system_directory()
+              if variant in ('full_environment','full_repeat'):return dict(os.environ)
+              if variant=='program_directories':
+                for key in ('ProgramFiles','ProgramFiles(x86)','ProgramW6432','CommonProgramFiles','CommonProgramFiles(x86)','CommonProgramW6432'):
+                  if key in os.environ:env[key]=os.environ[key]
+              if variant=='processor_identity':
+                for key in ('PROCESSOR_ARCHITECTURE','PROCESSOR_IDENTIFIER','PROCESSOR_LEVEL','PROCESSOR_REVISION','NUMBER_OF_PROCESSORS','USERNAME','USERDOMAIN','COMPUTERNAME','HOMEDRIVE','HOMEPATH','LOGONSERVER'):
+                  if key in os.environ:env[key]=os.environ[key]
               if variant in ('system_path','path_and_comspec'):env['PATH']=str(directory)+';'+str(directory/'WindowsPowerShell/v1.0')
               if variant in ('system_comspec','path_and_comspec'):env['COMSPEC']=str(directory/'cmd.exe')
               return env
