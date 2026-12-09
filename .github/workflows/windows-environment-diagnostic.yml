@@ -31,8 +31,9 @@ jobs:
           with tempfile.TemporaryDirectory() as tmp:
             candidate=pathlib.Path(tmp)/'owned-service.psm1'
             prelude="Import-Module -Global -Name ([IO.Path]::Combine($PSHOME,'Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1')) -ErrorAction Stop\n"
+            prelude+=prelude.replace('Microsoft.PowerShell.Utility','Microsoft.PowerShell.Management')
             candidate.write_text(prelude+original.read_text(),encoding='utf-8')
-            for variant in ('original','explicit_system_utility','explicit_repeat','original_repeat'):
+            for variant in ('original','explicit_system_modules','explicit_repeat','original_repeat'):
               with patch.object(service,'MODULE',candidate if variant.startswith('explicit') else original):
                 suite=unittest.defaultTestLoader.loadTestsFromNames(['tests.test_installation_native_diagnostic.NativeDiagnosticTests.test_new_nssm_bootstrap_seeds_only_application_and_never_adopts_parameters','tests.test_installation_native_diagnostic.NativeDiagnosticTests.test_real_child_exit_code_without_service_or_acl_operations'])
                 result=unittest.TextTestRunner(verbosity=2).run(suite)
