@@ -22,40 +22,23 @@ jobs:
       - name: Exact inert tests under controlled child environments
         shell: python
         run: |
-          import sys,pathlib,unittest,json,os,io
+          import sys,pathlib,unittest,json
           sys.path.insert(0,str(pathlib.Path.cwd()))
           from unittest.mock import patch
           from unified_system import installation_service as service
           original=service._environment
-          base={k.upper():v for k,v in original().items()}
-          full={k.upper():v for k,v in os.environ.items()}
-          keys=sorted(k for k in full if base.get(k)!=full[k])
           results=[]
-          case='tests.test_installation_native_diagnostic.NativeDiagnosticTests.test_new_nssm_bootstrap_seeds_only_application_and_never_adopts_parameters'
-          def probe(selected):
-            env=dict(base);env.update({k:full[k] for k in selected})
-            with patch.object(service,'_environment',return_value=env):
-              suite=unittest.defaultTestLoader.loadTestsFromName(case)
-              result=unittest.TextTestRunner(verbosity=0).run(suite)
-            item=dict(keys=selected,passed=result.wasSuccessful());results.append(item);print(json.dumps(item),flush=True)
-            return result.wasSuccessful()
-          assert not probe([])
-          assert probe(keys)
-          while len(keys)>1 and len(results)<18:
-            middle=(len(keys)+1)//2;left=keys[:middle];right=keys[middle:]
-            if probe(left):keys=left
-            elif probe(right):keys=right
-            else:
-              print('INTERACTING_ENVIRONMENT_KEYS');break
-          if len(keys)==1:
-            assert probe(keys)
-            assert not probe([])
-            env=dict(base);env.update({k:full[k] for k in keys})
-            with patch.object(service,'_environment',return_value=env):
-              suite=unittest.defaultTestLoader.loadTestsFromNames([case,'tests.test_installation_native_diagnostic.NativeDiagnosticTests.test_real_child_exit_code_without_service_or_acl_operations'])
+          for variant in ('fixed_nul_cache','original_control','fixed_nul_repeat'):
+            def selected():
+              env=original()
+              if variant!='original_control':env['PSModuleAnalysisCachePath']='NUL'
+              return env
+            suite=unittest.defaultTestLoader.loadTestsFromNames(['tests.test_installation_native_diagnostic.NativeDiagnosticTests.test_new_nssm_bootstrap_seeds_only_application_and_never_adopts_parameters','tests.test_installation_native_diagnostic.NativeDiagnosticTests.test_real_child_exit_code_without_service_or_acl_operations'])
+            with patch.object(service,'_environment',selected):
               result=unittest.TextTestRunner(verbosity=2).run(suite)
-            print('MINIMAL_KEYS='+json.dumps(keys)+' BOTH_TESTS_PASS='+str(result.wasSuccessful()),flush=True)
+            item=dict(variant=variant,passed=result.wasSuccessful(),failures=len(result.failures),errors=len(result.errors));results.append(item);print(json.dumps(item),flush=True)
           pathlib.Path('windows-environment-diagnostic.json').write_text(json.dumps(results,indent=2))
+          assert results[0]['passed'] and not results[1]['passed'] and results[2]['passed']
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
