@@ -91,7 +91,7 @@ class AdmissionTests(unittest.TestCase):
                 self.check(history=history)
 
     def test_workflow_cannot_reach_native_before_both_admissions(self):
-        text = (ROOT/guard.WORKFLOW).read_text()
+        text = (ROOT/'docs/ci/legacy-workflows'/Path(guard.WORKFLOW).name).read_text()
         self.assertIn("needs.admission.outputs.admitted == 'true'", text)
         self.assertIn("github.event_name == 'workflow_dispatch'", text)
         self.assertIn('environment: '+guard.ENVIRONMENT, text)

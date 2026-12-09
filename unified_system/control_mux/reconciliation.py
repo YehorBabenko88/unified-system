@@ -9,7 +9,7 @@ import jsonschema
 from .codec import encode,decode,validate,PROFILE_SHA,matrix
 from .commands import validate_original
 SCHEMA_SHA='a7c9730c6125320c537bd41ddb0d364cfc08eb92ec05d9eb20e73c956868c64e'
-_path=Path(__file__).resolve().parents[2]/'docs/control-mux/contracts/reconciliation-v3-review2.schema.json'
+_path=Path(__file__).resolve().parent/'contracts/reconciliation-v3-review2.schema.json'
 _raw=_path.read_bytes()
 if hashlib.sha256(_raw).hexdigest()!=SCHEMA_SHA:raise RuntimeError('RECONCILIATION_CONTRACT_PIN')
 schema=json.loads(_raw)

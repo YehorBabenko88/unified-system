@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import jsonschema
 
-ROOT=Path(__file__).resolve().parents[2]/'release/contracts/control-mux-closed-review4'
+ROOT=Path(__file__).resolve().parent/'contracts'
 PINS={
  'control-mux-closed.schema.json':'335cda8e5d451fd9ab90586b6f6a4d6fbaf5f52eabb5a11762d9100ed92fefdf',
  'codec-bounds.json':'be9a0eb518ab14683cbb8e002e18f05e03d948b8c5d1537d635736bde8789203',

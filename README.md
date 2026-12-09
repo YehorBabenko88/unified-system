@@ -21,6 +21,7 @@ python -m venv .venv
 # Linux/macOS: source .venv/bin/activate
 python -m pip install --only-binary=:all: --require-hashes -r docs/ci/requirements-source.lock
 python scripts/source_checks.py
+python scripts/source_checks.py --local
 python scripts/source_checks.py --protocol
 ```
 
@@ -47,3 +48,5 @@ The current Actions pipeline tests the Root source and builds Python artifacts o
 ## Branch history
 
 `main` is the active development branch. Historical branch heads and proposal metadata are preserved under `archive/20261209/*` tags and [the branch manifest](docs/archive/2026-12-09/branches.csv). Archived proposals are retained work, not claims of successful integration. New work should use short-lived PR branches removed after merge.
+
+The explicit nested-test inventory is `docs/ci/test-scope.json`: 28 self-contained test files run in addition to default Root discovery; 17 files requiring external SDK/source cohorts or explicit stands are retained as NOT_RUN. New unclassified files fail inventory validation.

@@ -37,6 +37,9 @@ jobs:
           python -m pip install --only-binary=:all: --require-hashes -r docs/ci/requirements-source.lock
       - name: Complete Root source suite
         run: python scripts/source_checks.py
+      - name: Additional local unit suites with explicit coverage inventory
+        if: ${{ !cancelled() }}
+        run: python scripts/source_checks.py --local
       - name: Standalone async Consul protocol suite
         if: ${{ !cancelled() }}
         run: python scripts/source_checks.py --protocol
@@ -71,9 +74,11 @@ jobs:
             root=pathlib.Path(tmp)
             subprocess.run([sys.executable,'-m','venv','--without-pip',str(root/'env')],check=True)
             exe=root/'env'/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
+            subprocess.run([sys.executable,'-m','pip','--python',str(exe),'install','--only-binary=:all:','--require-hashes','-r','docs/ci/requirements-runtime.lock'],check=True)
             subprocess.run([sys.executable,'-m','pip','--python',str(exe),'install','--no-deps',str(wheels[0].resolve())],check=True)
+            subprocess.run([sys.executable,'-m','pip','--python',str(exe),'check'],check=True)
             subprocess.run([str(exe),'-I','-m','unified_system','--help'],cwd=root,check=True)
-            subprocess.run([str(exe),'-I','-c','import pathlib,sys,unified_system; from unified_system.module_catalog import OWNER_REPOSITORIES; assert len(OWNER_REPOSITORIES)==4; assert pathlib.Path(unified_system.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix).resolve())'],cwd=root,check=True)
+            subprocess.run([str(exe),'-I','-c','import pathlib,sys,unified_system; from unified_system.module_catalog import OWNER_REPOSITORIES; from unified_system.control_mux.codec import encode,decode; import unified_system.control_mux.reconciliation; assert decode(encode({"schema":"installed-smoke"}))=={"schema":"installed-smoke"}; assert len(OWNER_REPOSITORIES)==4; assert pathlib.Path(unified_system.__file__).resolve().is_relative_to(pathlib.Path(sys.prefix).resolve())'],cwd=root,check=True)
           files={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('dist').iterdir() if p.is_file()}
           pathlib.Path('dist/SHA256SUMS.json').write_text(json.dumps(files,sort_keys=True,indent=2))
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

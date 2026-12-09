@@ -15,14 +15,23 @@ class BootstrapPathTests(unittest.TestCase):
     def test_allocate_existing_stand_contract_requires_new_empty_directory(self):
         from tools.physical_dev.bootstrap import allocate_stand_root
         from unified_system.gateway_target_adapter import DisposableTargetStand,TargetRejected
-        with tempfile.TemporaryDirectory(prefix='pure-stand-root-') as tmp:
+        import hashlib,shutil,sys
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory(prefix='pure-stand-root-') as tmp, tempfile.TemporaryDirectory(prefix='private-stand-cache-') as cache:
             root=Path(tmp).resolve()
-            with self.assertRaises(TargetRejected):DisposableTargetStand(str(root/'direct-state'),stratt_source_root=str(root),meta_source_root=str(root))
-            state=allocate_stand_root(root)
-            stand=DisposableTargetStand(str(state),stratt_source_root=str(root),meta_source_root=str(root))
-            try:self.assertEqual(stand.invocations,0);self.assertTrue((state/'direct-journal.db').is_file())
-            finally:stand.close()
-            with self.assertRaises(FileExistsError):allocate_stand_root(root)
+            git=Path(shutil.which('git')).resolve()
+            kwargs=dict(terminan_source_root=str(root),math_source_root=str(root),
+                        git_executable=str(git),git_sha256=hashlib.sha256(git.read_bytes()).hexdigest(),
+                        runtime_sha256=hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest())
+            with patch.object(sys,'pycache_prefix',str(Path(cache).resolve())):
+                with self.assertRaises(TargetRejected):DisposableTargetStand(str(root/'direct-state'),**kwargs)
+                state=allocate_stand_root(root)
+                stand=DisposableTargetStand(str(state),**kwargs)
+                try:
+                    self.assertEqual(stand.invocations,0)
+                    self.assertTrue((state/'canonical-target.v2.sqlite').is_file())
+                finally:stand.close()
+                with self.assertRaises(FileExistsError):allocate_stand_root(root)
 
     def test_source_git_selection_pins_executable_without_rewriting_target_source(self):
         from tools.physical_dev.bootstrap import source_git_argv

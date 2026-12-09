@@ -17,7 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--protocol', action='store_true', help='run the standalone async Consul protocol tests')
+    parser.add_argument('--local', action='store_true', help='run explicitly inventoried local unit suites')
     args = parser.parse_args(argv)
+    if args.protocol and args.local:parser.error('select one suite')
     dependencies = list(dict.fromkeys(sysconfig.get_paths()[key] for key in ('purelib', 'platlib')))
     environment = {
         key: value for key, value in os.environ.items()
@@ -37,7 +39,7 @@ def main(argv=None):
             'import sys; '
             f'sys.path[:0]={dependencies!r}; '
             f'sys.path.insert(0,{str(Path.cwd())!r}); '
-            f'sys.argv={[str(ROOT / "scripts/ci_unittest.py"), temporary]!r}; '
+            f'sys.argv={[str(ROOT / ("scripts/ci_local_units.py" if args.local else "scripts/ci_unittest.py")), temporary]!r}; '
             + body
         )
         return subprocess.run(
