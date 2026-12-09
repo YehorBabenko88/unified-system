@@ -30,7 +30,12 @@ def label(value):
 def validate_manifest(m,*,expected_publisher):
     hexdigest(expected_publisher,64)
     fields(m,('schema','release_id','sequence','publisher_sha256','modules','execution_authority','trading_authorized'))
-    need(m['schema']=='unified.release.v4' and m['publisher_sha256']==expected_publisher)
+    need(m['schema'] in ('unified.release.v4','unified.release.v5') and m['publisher_sha256']==expected_publisher)
+    v5=m['schema']=='unified.release.v5'
+    # Review format policy; not a signature or runtime admission.
+    repositories={'market_data':'YehorBabenko88/bybit-cluster-grid',
+                  'math':'YehorBabenko88/math', 'terminan':'YehorBabenko88/Terminan',
+                  'unified_system':'YehorBabenko88/unified-system'}
     label(m['release_id']);need(type(m['sequence']) is int and 1<=m['sequence']<=2**53-1)
     need(m['execution_authority'] is False and m['trading_authorized'] is False)
     need(type(m['modules']) is dict and set(m['modules'])==MODULE_IDS)
@@ -42,12 +47,22 @@ def validate_manifest(m,*,expected_publisher):
         need(type(x['api_major']) is int and x['api_major']==1)
         need(type(x['dependencies']) is dict and set(x['dependencies'])<=MODULE_IDS-{name})
         for dep,version in x['dependencies'].items():need(version==m['modules'][dep]['version'])
-        a=x['artifact'];fields(a,('path','sha256','bytes'));hexdigest(a['sha256'],64)
-        need(a['path']=='modules/'+name+'.zip')
+        a=x['artifact']
+        if v5:
+            fields(a,('path','sha256','bytes','format','source_manifest_sha256','runtime_lock_sha256'))
+            fmt='zipapp' if name=='terminan' else 'wheel'
+            need(a['format']==fmt)
+            need(a['path']=='modules/'+name+('.pyz' if fmt=='zipapp' else '.whl'))
+            hexdigest(a['source_manifest_sha256'],64);hexdigest(a['runtime_lock_sha256'],64)
+        else:
+            fields(a,('path','sha256','bytes'))
+            need(a['path']=='modules/'+name+'.zip')
+        hexdigest(a['sha256'],64)
         need(a['path'].casefold() not in seen);seen.add(a['path'].casefold())
         need(type(a['bytes']) is int and 1<=a['bytes']<=536870912);total+=a['bytes']
         p=x['provenance'];fields(p,('repository','run_id','attempt','workflow_sha'))
         need(type(p['repository']) is str and re.fullmatch('[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',p['repository']))
+        if v5:need(p['repository']==repositories[name])
         need(type(p['run_id']) is str and re.fullmatch('[1-9][0-9]{0,19}',p['run_id']))
         need(type(p['attempt']) is int and 1<=p['attempt']<=10000)
         need(p['workflow_sha']==x['commit'])
