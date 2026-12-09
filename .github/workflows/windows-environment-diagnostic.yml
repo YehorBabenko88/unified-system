@@ -1,0 +1,47 @@
+name: Windows environment diagnostic
+on:
+  push:
+    branches: [codex/windows-environment-diagnostic-20261209]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Exact inert tests under controlled child environments
+        shell: python
+        run: |
+          import sys,pathlib,unittest,json,io,contextlib
+          sys.path.insert(0,str(pathlib.Path.cwd()))
+          from unittest.mock import patch
+          from unified_system import installation_service as service
+          original=service._environment
+          results=[]
+          for variant in ('original','system_path','system_comspec','path_and_comspec','original_repeat'):
+            def selected():
+              env=original();directory=service._system_directory()
+              if variant in ('system_path','path_and_comspec'):env['PATH']=str(directory)+';'+str(directory/'WindowsPowerShell/v1.0')
+              if variant in ('system_comspec','path_and_comspec'):env['COMSPEC']=str(directory/'cmd.exe')
+              return env
+            suite=unittest.defaultTestLoader.loadTestsFromNames(['tests.test_installation_native_diagnostic.NativeDiagnosticTests.test_new_nssm_bootstrap_seeds_only_application_and_never_adopts_parameters','tests.test_installation_native_diagnostic.NativeDiagnosticTests.test_real_child_exit_code_without_service_or_acl_operations'])
+            with patch.object(service,'_environment',selected):
+              outcome=unittest.TextTestRunner(verbosity=2).run(suite)
+            results.append(dict(variant=variant,tests=outcome.testsRun,failures=len(outcome.failures),errors=len(outcome.errors),passed=outcome.wasSuccessful()))
+          pathlib.Path('windows-environment-diagnostic.json').write_text(json.dumps(results,indent=2))
+          print(json.dumps(results,indent=2))
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-environment-${{ matrix.os }}
+          path: windows-environment-diagnostic.json
