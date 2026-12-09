@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 def workflow_data():
-    text = (ROOT / '.github/workflows/durable-mission-controller.yml').read_text()
+    text = (ROOT / 'docs/ci/legacy-workflows/durable-mission-controller.yml').read_text()
     line = next(s.strip() for s in text.splitlines() if s.strip().startswith('required=['))
     required = ast.literal_eval(line.split('=', 1)[1])
     child = text.split('child="""', 1)[1].split('"""', 1)[0]
@@ -32,7 +32,7 @@ def static_case_ids():
 
 class MissionWorkflowInventoryTests(unittest.TestCase):
     def assert_root_matrix_inputs(self, filename):
-        text = (ROOT / '.github/workflows' / filename).read_text()
+        text = (ROOT / 'docs/ci/legacy-workflows' / filename).read_text()
         pull = text.split('  pull_request:', 1)[1].split('  push:', 1)[0]
         line = next(s.strip() for s in pull.splitlines() if s.strip().startswith('paths:'))
         paths = ast.literal_eval(line.split(':', 1)[1].strip())

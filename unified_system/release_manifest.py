@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 from pathlib import PurePosixPath
-from .module_catalog import MODULE_IDS
+from .module_catalog import MODULE_IDS, OWNER_REPOSITORIES
 
 MAX_BYTES=1048576
 
@@ -33,9 +33,7 @@ def validate_manifest(m,*,expected_publisher):
     need(m['schema'] in ('unified.release.v4','unified.release.v5') and m['publisher_sha256']==expected_publisher)
     v5=m['schema']=='unified.release.v5'
     # Review format policy; not a signature or runtime admission.
-    repositories={'market_data':'YehorBabenko88/bybit-cluster-grid',
-                  'math':'YehorBabenko88/math', 'terminan':'YehorBabenko88/Terminan',
-                  'unified_system':'YehorBabenko88/unified-system'}
+    repositories = OWNER_REPOSITORIES
     label(m['release_id']);need(type(m['sequence']) is int and 1<=m['sequence']<=2**53-1)
     need(m['execution_authority'] is False and m['trading_authorized'] is False)
     need(type(m['modules']) is dict and set(m['modules'])==MODULE_IDS)

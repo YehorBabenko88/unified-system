@@ -1,22 +1,49 @@
 # Unified System
 
-The canonical application has four owners:
+Experimental infrastructure for Grid, Math and Terminan: release contracts, installation planning, supervisor lifecycle, owned-process recovery and source admission.
 
-| Module | Responsibility | Repository |
-|---|---|---|
-| market_data | Acquisition, history, provenance and persistence | strattester |
-| math | Numerical kernels, rounding and statistics | math |
-| terminan | Analytics, UI, simulation and strategy replay | Terminan |
-| unified_system | Infrastructure, services, installation and integration | unified-system |
+| Owner | Responsibility |
+|---|---|
+| Grid (`bybit-cluster-grid`) | Market data, PostgreSQL history, backtesting and research |
+| Math | Pure numerical kernels |
+| Terminan | Terminal, companion and paper simulation |
+| Unified System | Installer, services, supervisor and updates |
 
-Release status: **NO_GO**. Source migration is in progress. Exact-head hosted CI, clean Windows installation, update/recovery, original-data backup/restore and independent operational acceptance remain release gates. Grid and Meta Analyse are preserved migration sources until all unique capabilities and necessary data have moved.
+See [ownership](docs/OWNERSHIP.md) and [source architecture and qualification limits](docs/canonical-architecture.md). The internal protocol ID `market_data` refers to Grid.
 
-The infrastructure command validates a pinned runtime configuration in prepare mode:
+## Develop and verify
 
-```text
+Python 3.11 or newer and Git are required. From the source checkout:
+
+```console
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# Linux/macOS: source .venv/bin/activate
+python -m pip install --only-binary=:all: --require-hashes -r docs/ci/requirements-source.lock
+python scripts/source_checks.py
+python scripts/source_checks.py --protocol
+```
+
+The launcher uses an isolated interpreter, an explicit dependency path and a fresh import-cache prefix. It removes inherited Git configuration overrides only from test children. It preserves failures and does not change host Git settings or disable certificate checks. Platform skips and local TLS interference remain visible in test output.
+
+## Build and use
+
+```console
+python -m pip install --require-hashes -r docs/ci/requirements-build.lock
+python -m build --no-isolation
+python -m pip install --no-deps dist/unified_system_infra-0.1.0-py3-none-any.whl
+unified-system --help
 python -m unified_system --config C:\path\runtime.json
 ```
 
-Preparation validates four owners and creates no runtime. Protected service activation uses separately admitted source, identity, credentials and ownership receipts. Worker source preparation offers export, prepare and inspect; materialization invokes the admitted ACL backend and requires separate qualification. It creates no fleet credential. The historical offline demonstration and its separate lifecycle implementation have been removed.
+The default command validates a pinned `unified.runtime.config.v2` configuration in prepare mode and starts no processes. Configuration examples and validation cases are in `tests/test_runtime_cli.py`; paths and file hashes must refer to the caller's own reviewed source. The removed `--demo` command is unsupported. Source-bound builders and native installation tooling require the full checkout.
 
-See [canonical architecture](docs/canonical-architecture.md), [signing policy](docs/CODE_SIGNING_POLICY.md), and source-bound evidence in MASTER #111. Existing user data and services are preserved. Trading checks use simulation.
+## Qualification
+
+The current Actions pipeline tests the Root source and builds Python artifacts on Linux and Windows. Historical cross-repository workflows are preserved under [legacy workflow definitions](docs/ci/legacy-workflows/README.md), outside automatic Actions. Their original source pins are not the current integration contract.
+
+**Production release: NO_GO.** Native installation, service activation, cross-repository operational integration, update/recovery and physical acceptance need separate qualification. Source publication does not grant trading, service, database or deployment authority. Existing user data and services are preserved.
+
+## Branch history
+
+`main` is the active development branch. Historical branch heads and proposal metadata are preserved under `archive/20261209/*` tags and [the branch manifest](docs/archive/2026-12-09/branches.csv). Archived proposals are retained work, not claims of successful integration. New work should use short-lived PR branches removed after merge.

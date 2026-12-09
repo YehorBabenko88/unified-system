@@ -4,3 +4,10 @@ fleet-evidence/
 node_modules/
 test-results/
 five-source-evidence/
+
+.venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.superpowers/

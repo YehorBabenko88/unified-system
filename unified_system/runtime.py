@@ -86,13 +86,13 @@ class RuntimeSupervisor:
         self.path=Path(path);self.path.parent.mkdir(parents=True,exist_ok=True)
         self.driver=driver;self.release_id=release_id;self.release_sha256=release_sha256
         self.node_id=node_id;self.clock=clock;self.max_restarts=max_restarts;self.lock=_LocalGate(self.path)
-        if not isinstance(specs,(list,tuple)) or len(specs)!=len(MODULE_IDS):raise ValueError('six core modules required')
+        if not isinstance(specs,(list,tuple)) or len(specs)!=len(MODULE_IDS):raise ValueError('complete four-owner roster required')
         initial={}
         for spec in specs:
             _valid(spec)
             if spec.module_id in initial:raise ValueError('duplicate module')
             initial[spec.module_id]=spec
-        if set(initial)!=MODULE_IDS:raise ValueError('six core modules required')
+        if set(initial)!=MODULE_IDS:raise ValueError('complete four-owner roster required')
         self._order(initial)
         with self.lock,self._db() as db:
             db.execute('CREATE TABLE IF NOT EXISTS identity(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL,revision INTEGER NOT NULL)')
