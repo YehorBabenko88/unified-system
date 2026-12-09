@@ -13,7 +13,7 @@ class SourceCheckLauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tests = Path(tmp) / 'tests'
             tests.mkdir()
-            (tests / 'test_probe.py').write_text("import os,sys,unittest\nclass Probe(unittest.TestCase):\n def test_flags(self):\n  self.assertTrue(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)\n  self.assertIsNotNone(sys.pycache_prefix)\n  self.assertNotIn('GIT_CONFIG_COUNT',os.environ)\n")
+            (tests / 'test_probe.py').write_text("import os,sys,unittest\nfrom pathlib import Path\nclass Probe(unittest.TestCase):\n def test_flags(self):\n  self.assertTrue(sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode)\n  self.assertIsNotNone(sys.pycache_prefix)\n  self.assertEqual(Path(sys.executable),Path(sys.executable).resolve())\n  self.assertNotIn('GIT_CONFIG_COUNT',os.environ)\n")
             env = dict(os.environ, GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='invalid.key')
             env.pop('GIT_CONFIG_VALUE_0', None)
             result = subprocess.run([sys.executable, str(SCRIPT)], cwd=tmp, env=env, capture_output=True, text=True, timeout=20)

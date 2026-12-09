@@ -28,7 +28,7 @@ def main(argv=None):
                         'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES')
     }
     environment['PYTEST_DISABLE_PLUGIN_AUTOLOAD'] = '1'
-    executable = getattr(sys, '_base_executable', None) or sys.executable
+    executable = str(Path(getattr(sys, '_base_executable', None) or sys.executable).resolve(strict=True))
     with tempfile.TemporaryDirectory(prefix='unified-source-checks-') as temporary:
         cache = str(Path(temporary) / 'import-cache')
         if args.protocol:
