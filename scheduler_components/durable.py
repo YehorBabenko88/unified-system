@@ -10,7 +10,7 @@ import re
 import sqlite3
 import uuid
 
-from .placement import Resources, place
+from .placement import Candidate, Resources, place
 
 _SCOPE_KEYS = {'cluster_id', 'cluster_generation', 'job_id', 'dataset_id', 'source_id', 'partition_id'}
 _ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z')
@@ -183,7 +183,14 @@ class PreparationJournal:
                     for name, amount in quantities.items():
                         current[name] += amount
                 adjusted = []
+                identities = set()
                 for candidate in candidates:
+                    # Reject ambiguous raw snapshots before filtering by held CPU scale.
+                    if (not isinstance(candidate, Candidate)
+                            or not isinstance(candidate.node_id, str) or not candidate.node_id
+                            or candidate.node_id in identities):
+                        raise ValueError('unique candidate identity required')
+                    identities.add(candidate.node_id)
                     if any(scale != candidate.benchmark_id for scale in held_cpu_scales.get(candidate.node_id, ())):
                         continue  # no implicit conversion of uncertain CPU entitlement
                     if not isinstance(candidate.reserved, Resources):
