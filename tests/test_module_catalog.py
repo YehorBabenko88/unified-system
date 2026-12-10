@@ -52,14 +52,15 @@ class FourModuleReleaseTests(unittest.TestCase):
         self.assertEqual(len(capabilities), len(set(capabilities)))
         self.assertEqual(len(capabilities), 16)
         self.assertEqual(set(OWNER_CAPABILITIES['math']), {
-            'scientific_graph_execution', 'numerical_kernels', 'microstructure_analytics',
+            'scientific_graph_execution', 'numerical_kernels', 'strategy_execution',
+            'backtesting', 'strategy_training', 'research_result_sealing',
+            'microstructure_analytics', 'paper_session_analytics',
         })
         self.assertEqual(set(OWNER_CAPABILITIES['market_data']), {
             'market_capture', 'footprint_storage', 'source_dataset_sealing',
-            'strategy_execution', 'backtesting', 'strategy_training', 'research_result_sealing',
         })
         self.assertEqual(set(OWNER_CAPABILITIES['terminan']), {
-            'paper_session_analytics', 'research_presentation', 'fleet_presentation',
+            'research_presentation', 'fleet_presentation',
         })
         self.assertIn('release_orchestration', OWNER_CAPABILITIES['unified_system'])
         self.assertIn('market_capture', OWNER_CAPABILITIES['market_data'])

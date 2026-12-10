@@ -4,9 +4,9 @@ Experimental infrastructure for Grid, Math and Terminan: release contracts, inst
 
 | Owner | Responsibility |
 |---|---|
-| Grid (`bybit-cluster-grid`) | Market data, PostgreSQL history, backtesting and research |
-| Math | Pure numerical kernels |
-| Terminan | Terminal, companion and paper simulation |
+| Grid (`bybit-cluster-grid`) | Market data acquisition, storage and delivery; sole market-state owner |
+| Math | Mathematics, market mapping, strategies, backtesting, ML, scientific memory and financial/paper execution |
+| Terminan | User interface, companion, visualization and controls |
 | Unified System | Installer, services, supervisor and updates |
 
 See [ownership](docs/OWNERSHIP.md) and [source architecture and qualification limits](docs/canonical-architecture.md). The internal protocol ID `market_data` refers to Grid.
@@ -47,6 +47,6 @@ The current Actions pipeline tests the Root source and builds Python artifacts o
 
 ## Branch history
 
-`main` is the active development branch. Historical branch heads and proposal metadata are preserved under `archive/20261209/*` tags and [the branch manifest](docs/archive/2026-12-09/branches.csv). Archived proposals are retained work, not claims of successful integration. New work should use short-lived PR branches removed after merge.
+During CLOSE46 the existing `codex/main-consolidation-20261209` ref is the sole consolidation candidate, not an approved release. The [historical branch manifest](docs/archive/2026-12-09/branches.csv) records old preservation claims, not verified offline restoration or functional disposition. Retain all refs until MASTER approves exact main, independent restored backups and cleanup. No competing implementation branch.
 
 The explicit nested-test inventory is `docs/ci/test-scope.json`: 28 self-contained test files run in addition to default Root discovery; 17 files requiring external SDK/source cohorts or explicit stands are retained as NOT_RUN. New unclassified files fail inventory validation.
