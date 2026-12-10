@@ -1,0 +1,15 @@
+graft unified_system
+graft scheduler_components
+graft scripts
+graft integration
+graft sql
+graft tests
+graft tools
+graft coordination
+graft docs
+graft release
+graft acceptance
+graft .github
+include .gitattributes
+include MASTER-MISSION-*.md
+global-exclude __pycache__ *.py[cod]
