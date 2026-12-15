@@ -57,6 +57,19 @@ class CausalGateTests(unittest.TestCase):
     with self.assertRaises(ValueError):q.require_external_output(out,[root])
    q.require_external_output(pathlib.Path(tmp)/'evidence',[root])
  def test_source_change_after_tests_rejects_qualification(self):
+  # The real builder deliberately refuses a non-isolated interpreter.
+  # Exercise the unchanged postcheck fixture in a real isolated child,
+  # rather than spoofing sys.flags or weakening production admission.
+  if not (sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode):
+   code=('import sys,unittest;sys.path.insert(0,sys.argv[1]);'
+         'from tests.test_ci_paper_causal import CausalGateTests;'
+         'case=CausalGateTests("test_source_change_after_tests_rejects_qualification");'
+         'result=unittest.TextTestRunner(verbosity=2).run(case);'
+         'raise SystemExit(0 if result.testsRun==1 and result.wasSuccessful() and not result.skipped else 1)')
+   with tempfile.TemporaryDirectory(prefix='causal-postcheck-') as tmp:
+    result=subprocess.run([sys.executable,'-I','-S','-B','-X','pycache_prefix='+str(pathlib.Path(tmp).resolve()/'cache'),'-c',code,str(ROOT)],cwd=ROOT,capture_output=True,text=True,timeout=60,check=False)
+   self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+   return
   q=self.module().builder();finished=[]
   class Fence:
    def __init__(self,root,*a,**kw):self.root=root;self.before=None
