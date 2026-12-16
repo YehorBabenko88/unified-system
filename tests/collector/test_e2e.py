@@ -7,6 +7,15 @@ from unified_system.collector_entry import main as collector_main
 from unified_system.journal import Journal
 from test_profile import fixture
 
+def _lane_fixture(*names):
+    """Typed lane-only fixture availability (MASTER r91): absent locally is NOT_RUN, absent in CI is BLOCKED."""
+    missing=[name for name in names if not os.environ.get(name)]
+    if missing:
+        reason='NOT_RUN:LANE_FIXTURE_ABSENT:'+','.join(missing)
+        if os.environ.get('GITHUB_ACTIONS')=='true':raise RuntimeError('BLOCKED:'+reason)
+        raise unittest.SkipTest(reason)
+    return [os.environ[name] for name in names]
+
 def complete(coro):
  try:
   try:coro.send(None)
@@ -16,7 +25,8 @@ def complete(coro):
 
 class OfflineCollectorTests(unittest.TestCase):
  def setUp(self):
-  self.parent=Path(os.environ['COLLECTOR_E2E_SCRATCH'])/self._testMethodName;self.parent.mkdir(exist_ok=False)
+  scratch,_=_lane_fixture('COLLECTOR_E2E_SCRATCH','COLLECTOR_INPUT_MANIFEST')
+  self.parent=Path(scratch)/self._testMethodName;self.parent.mkdir(exist_ok=False)
   self.manifest=Path(os.environ['COLLECTOR_INPUT_MANIFEST']).read_bytes()
   value=fixture();value['source_manifest_sha256']=hashlib.sha256(self.manifest).hexdigest()
   self.profile=validate_collector_profile(value,manifest_sha256=value['source_manifest_sha256'])

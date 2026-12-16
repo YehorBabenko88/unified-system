@@ -15,8 +15,19 @@ from unified_system.storage.object_store import ObjectStore
 from support_owner import load_owner
 
 
+def _lane_fixture(*names):
+    """Typed lane-only fixture availability (MASTER r91): absent locally is NOT_RUN, absent in CI is BLOCKED."""
+    missing=[name for name in names if not os.environ.get(name)]
+    if missing:
+        reason='NOT_RUN:LANE_FIXTURE_ABSENT:'+','.join(missing)
+        if os.environ.get('GITHUB_ACTIONS')=='true':raise RuntimeError('BLOCKED:'+reason)
+        raise unittest.SkipTest(reason)
+    return [os.environ[name] for name in names]
+
+
 class ActualTLSDisclosureTests(unittest.TestCase):
     def setUp(self):
+        _lane_fixture('A4_COMPONENT_ROOT')
         self.owner,self.helper=load_owner()
         self.tls=self.helper.TLSFixture()
         self.addCleanup(self.tls.close)

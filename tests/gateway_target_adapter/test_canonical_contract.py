@@ -2,6 +2,14 @@ import json,os,tempfile,unittest,sys
 from pathlib import Path
 from unittest.mock import patch
 from unified_system import gateway_target_adapter as adapter
+def _lane_fixture(*names):
+ """Typed lane-only fixture availability (MASTER r91): absent locally is NOT_RUN, absent in CI is BLOCKED."""
+ missing=[name for name in names if not os.environ.get(name)]
+ if missing:
+  reason='NOT_RUN:LANE_FIXTURE_ABSENT:'+','.join(missing)
+  if os.environ.get('GITHUB_ACTIONS')=='true':raise RuntimeError('BLOCKED:'+reason)
+  raise unittest.SkipTest(reason)
+ return [os.environ[name] for name in names]
 class CanonicalContractTests(unittest.TestCase):
  def test_current_target_is_only_canonical_terminan_and_v2(self):
   q=adapter.template_request();self.assertEqual(q['schema'],'unified.gateway.target-request.v2');self.assertEqual(q['target_kind'],'terminan');self.assertEqual(q['target_capability'],'terminan.ohlcv.untouched_levels.v1');self.assertEqual(q['target_version'],'75a906d36574bfdc19acd966e79a6c168dc71ad4');self.assertEqual(adapter.MATH_HEAD,'a5868944bf1bae813403a32b22d329c1da6f8238');self.assertEqual(q['result_schema'],'unified.gateway.direct-target-result.v2')
@@ -12,7 +20,9 @@ class CanonicalContractTests(unittest.TestCase):
   with self.assertRaises(adapter.TargetRejected):adapter.prepare_target(adapter._canonical(q))
  def test_registry_contains_no_old_active_owner_or_entrypoint(self):
   raw=json.dumps(adapter.capability_registry());self.assertIn('market_math.untouched_decimal_levels',raw);self.assertNotIn('market_math.untouched_levels',raw);self.assertNotIn('strattester',raw);self.assertNotIn('meta_analyse',raw);self.assertNotIn('MetaAnalyse',raw);self.assertNotIn('UNRESOLVED',raw)
- def kwargs(self):return dict(terminan_source_root=os.environ['TARGET_TERMINAN_ROOT'],math_source_root=os.environ['TARGET_MATH_ROOT'],git_executable=os.environ['TARGET_GIT'],git_sha256=os.environ['TARGET_GIT_SHA256'],runtime_sha256=os.environ['TARGET_RUNTIME_SHA256'])
+ def kwargs(self):
+  _lane_fixture('TARGET_TERMINAN_ROOT','TARGET_MATH_ROOT','TARGET_GIT','TARGET_GIT_SHA256','TARGET_RUNTIME_SHA256')
+  return dict(terminan_source_root=os.environ['TARGET_TERMINAN_ROOT'],math_source_root=os.environ['TARGET_MATH_ROOT'],git_executable=os.environ['TARGET_GIT'],git_sha256=os.environ['TARGET_GIT_SHA256'],runtime_sha256=os.environ['TARGET_RUNTIME_SHA256'])
  def test_old_marker_directory_refuses_without_adoption(self):
   with tempfile.TemporaryDirectory() as root:
    marker=Path(root)/'stand.marker';marker.write_bytes(b'unified.direct-target.owned-disposable.v1\n');before=list(Path(root).iterdir())
@@ -31,7 +41,7 @@ class CanonicalCustodyAndJournalTests(unittest.TestCase):
  def stand(self,root):return adapter.DisposableTargetStand(root,**self.kwargs())
  def test_qualified_py_origin_without_qualified_cached_bytecode_is_not_custody(self):
   import types,importlib.util
-  path=Path(os.environ['TARGET_TERMINAN_ROOT'])/'terminan/__init__.py'
+  path=Path(_lane_fixture('TARGET_TERMINAN_ROOT')[0])/'terminan/__init__.py'
   fake=types.ModuleType('terminan');fake.__file__=str(path);fake.__spec__=importlib.util.spec_from_file_location('terminan',path);fake.__cached__=str(Path(tempfile.gettempdir())/'unqualified.pyc')
   with tempfile.TemporaryDirectory() as root:
    stand=self.stand(root)

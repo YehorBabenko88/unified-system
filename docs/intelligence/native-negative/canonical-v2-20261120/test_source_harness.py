@@ -1,5 +1,5 @@
 """Pure calibration of source/selection/retirement gates; never native proof."""
-import importlib.util,json,pathlib,unittest
+import importlib.util,json,pathlib,sys,unittest
 ROOT=pathlib.Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location('canonical_source_harness',ROOT/'source_harness.py')
 h=importlib.util.module_from_spec(spec);spec.loader.exec_module(h)
@@ -102,7 +102,7 @@ class SourceHarnessCalibrationTests(unittest.TestCase):
    node=next(node for node in cls.body if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and node.name==row['new_method'])
    for part in ast.walk(node):
     if hasattr(part,'type_params') and not part.type_params:del part.type_params
-   self.assertEqual(hashlib.sha256(ast.dump(node,include_attributes=False).encode()).hexdigest(),row['new_ast_sha256'])
+   self.assertEqual(hashlib.sha256(ast.dump(node,include_attributes=False,**({'show_empty':True} if sys.version_info>=(3,13) else {})).encode()).hexdigest(),row['new_ast_sha256'])
    self.assertIs(row['exact_declared_transform'],True)
    actual.append(row['new_module'][:-3]+'.'+row['new_class']+'.'+row['new_method'])
   manifest=json.loads((repo/'release/integration/native-negative-v2/manifest.json').read_bytes())

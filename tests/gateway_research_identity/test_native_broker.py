@@ -13,6 +13,15 @@ from unified_system.gateway_research_identity import ResearchIdentityBroker,Rese
 from consul_lab import ConsulLab
 from canonical_profile_fixture import bind_profile
 
+def _lane_fixture(*names):
+    """Typed lane-only fixture availability (MASTER r91): absent locally is NOT_RUN, absent in CI is BLOCKED."""
+    missing=[name for name in names if not os.environ.get(name)]
+    if missing:
+        reason='NOT_RUN:LANE_FIXTURE_ABSENT:'+','.join(missing)
+        if os.environ.get('GITHUB_ACTIONS')=='true':raise RuntimeError('BLOCKED:'+reason)
+        raise unittest.SkipTest(reason)
+    return [os.environ[name] for name in names]
+
 ROOT=Path(__file__).resolve().parents[2]
 fixture_raw=subprocess.check_output(['git','--no-replace-objects','-C',str(ROOT),'show',
     'f155126a95e80139b1b9679c1870ffd66c29360e:tests/test_gateway_identity.py'])
@@ -24,7 +33,7 @@ class NativeBrokerTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory(prefix='a2-native-principal-')
-        cls.lab=ConsulLab(os.environ['A2_RESEARCH_CONSUL_BINARY'],Path(cls.temp.name)/'consul')
+        cls.lab=ConsulLab(_lane_fixture('A2_RESEARCH_CONSUL_BINARY')[0],Path(cls.temp.name)/'consul')
         try: cls.lab.__enter__()
         except BaseException: cls.temp.cleanup();raise
     @classmethod

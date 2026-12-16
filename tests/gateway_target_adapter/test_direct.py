@@ -17,7 +17,17 @@ from unified_system.gateway_target_adapter import (
     public_submit, capability_registry,
 )
 
+def _lane_fixture(*names):
+    """Typed lane-only fixture availability (MASTER r91): absent locally is NOT_RUN, absent in CI is BLOCKED."""
+    missing=[name for name in names if not os.environ.get(name)]
+    if missing:
+        reason='NOT_RUN:LANE_FIXTURE_ABSENT:'+','.join(missing)
+        if os.environ.get('GITHUB_ACTIONS')=='true':raise RuntimeError('BLOCKED:'+reason)
+        raise unittest.SkipTest(reason)
+    return [os.environ[name] for name in names]
+
 FIXTURE=Path(__file__).parent/'fixtures'
+_lane_fixture('TARGET_TERMINAN_ROOT','TARGET_MATH_ROOT','TARGET_GIT','TARGET_GIT_SHA256','TARGET_RUNTIME_SHA256')
 TERMINAN=os.environ['TARGET_TERMINAN_ROOT']
 MATH=os.environ['TARGET_MATH_ROOT']
 CUSTODY=dict(terminan_source_root=TERMINAN,math_source_root=MATH,git_executable=os.environ['TARGET_GIT'],git_sha256=os.environ['TARGET_GIT_SHA256'],runtime_sha256=os.environ['TARGET_RUNTIME_SHA256'])
