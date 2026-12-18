@@ -259,6 +259,7 @@ class Connection:
         self.admitted_peer=owner.registry.peer(peer);self.admitted_local=owner.registry.peer(owner.node_id)
         self.channels=channels;self.locks={k:threading.Lock() for k in channels}
         self.cv=threading.Condition(threading.RLock());self.closed=False;self.error=None
+        self._pending_channels=set(channels)
         self.closed_event=threading.Event();self.created_at=time.monotonic()
         self.last_rx=self.created_at
         self.outgoing=deque();self.incoming=deque();self.queued_bytes=0
@@ -267,14 +268,21 @@ class Connection:
         # From here on this Connection owns the channels: any failure releases
         # them through close(), which waits for already started readers.
         try:
-            for name in ('control','data'):
-                thread=threading.Thread(target=self._reader,args=(name,),daemon=True)
-                self.threads.append(thread);self.readers[name]=thread;thread.start()
-            for control_only in (True,False):
-                thread=threading.Thread(target=self._sender,args=(control_only,),daemon=True);self.threads.append(thread);thread.start()
-            thread=threading.Thread(target=self._heartbeat,daemon=True);self.threads.append(thread);thread.start()
+            # Close uses the same condition: it must never see a partially
+            # published worker or a reader that has not finished starting.
+            with self.cv:
+                try:
+                    for name in ('control','data'):
+                        thread=threading.Thread(target=self._reader,args=(name,),daemon=True)
+                        self.threads.append(thread);self.readers[name]=thread;thread.start()
+                    for control_only in (True,False):
+                        thread=threading.Thread(target=self._sender,args=(control_only,),daemon=True);self.threads.append(thread);thread.start()
+                    thread=threading.Thread(target=self._heartbeat,daemon=True);self.threads.append(thread);thread.start()
+                except BaseException:
+                    self.readers={k:t for k,t in self.readers.items() if t.ident is not None}
+                    self.threads=[t for t in self.threads if t.ident is not None]
+                    raise
         except BaseException:
-            self.readers={k:t for k,t in self.readers.items() if t.ident is not None}
             self.close('CONNECTION_START_FAILED');raise
 
     def _heartbeat(self):
@@ -484,37 +492,79 @@ class Connection:
         if grant is not None:self._emit('CREDIT',delivery.stream_id,'control',value=grant)
         return delivery
 
-    def close(self,reason='CLOSED'):
-        with self.cv:
-            if self.closed:return
-            self.closed=True;self.error=reason;self.closed_event.set()
-            for job in self.outgoing:
-                job['error']='DISCONNECTED';job['done'].set()
-                self.owner.memory.release(len(job['payload']));self.queued_bytes-=len(job['payload'])
-            self.outgoing.clear();self.incoming.clear()
-            self.owner.memory.release(self.reserved+self.control_held);self.reserved=self.control_held=0
-            self.cv.notify_all()
-        for sock in self.channels.values():
-            try:sock.shutdown(socket.SHUT_RDWR)
-            except OSError:pass
-        # OpenSSL keeps the raw descriptor number. Freeing it while this
-        # channel's reader is inside SSL_read, or a writer inside send, lets the
-        # next file that reuses the number be read as TLS and receive the fatal
-        # alert or pending record (observed: a TLS alert at offset 5 of a budget
-        # SQLite file). Shutdown above wakes both; release the descriptor only
-        # after the channel reader has exited and under the write lock. If either
-        # does not happen in time keep the descriptor open (the socket finalizer
-        # closes it later) rather than risk writing into another file.
-        current=threading.current_thread()
-        for name,sock in self.channels.items():
-            reader=getattr(self,'readers',{}).get(name)
-            if reader is not None and reader is not current:
-                reader.join(5)
-                if reader.is_alive():continue
-            lock=self.locks[name]
-            if lock.acquire(timeout=5):
-                try:sock.close()
-                finally:lock.release()
+    def close(self,reason='CLOSED',*,deadline=None):
+        # One absolute retirement budget is shared with the owning transport.
+        deadline=(getattr(self,'_shutdown_deadline',time.monotonic()+5)
+                  if deadline is None else deadline)
+        _acquire_retirement_cv(self,deadline)
+        try:
+            if self.closed:
+                # A worker already unwinding must not wait on another worker
+                # that may be joining it. An external owner can retry cleanup.
+                if threading.current_thread() in (*getattr(self,'threads',()),
+                                                   *getattr(self,'readers',{}).values()):return
+            else:
+                self.closed=True;self.error=reason;self.closed_event.set()
+                for job in self.outgoing:
+                    job['error']='DISCONNECTED';job['done'].set()
+                    self.owner.memory.release(len(job['payload']));self.queued_bytes-=len(job['payload'])
+                self.outgoing.clear();self.incoming.clear()
+                self.owner.memory.release(self.reserved+self.control_held);self.reserved=self.control_held=0
+                self.cv.notify_all()
+                # Signal once, before another closer can retire a descriptor.
+                for sock in self.channels.values():
+                    try:sock.shutdown(socket.SHUT_RDWR)
+                    except OSError:pass
+        finally:self.cv.release()
+        _retire_channels(self,deadline)
+
+
+def _acquire_retirement_cv(connection,deadline):
+    # Condition is an RLock: close from the owning reader stays reentrant.
+    # A busy CV must never consume the caller's whole deadline unchecked.
+    if not connection.cv.acquire(timeout=max(0,deadline-time.monotonic())):
+        raise TransportError('SHUTDOWN_DEADLINE')
+
+
+def _pending_channel_names(connection,deadline=None):
+    # Pending descriptor enumeration is bounded even when called under
+    # transport.lock during a reconnect or an external shutdown.
+    if not connection.channels:return ()
+    deadline=time.monotonic()+5 if deadline is None else deadline
+    _acquire_retirement_cv(connection,deadline)
+    try:
+        pending=getattr(connection,'_pending_channels',None)
+        return tuple(connection.channels if pending is None else pending)
+    finally:connection.cv.release()
+
+
+def _retire_channels(connection,deadline=None):
+    if not connection.channels:return
+    deadline=time.monotonic()+5 if deadline is None else deadline
+    def remaining():return max(0,deadline-time.monotonic())
+    _acquire_retirement_cv(connection,deadline)
+    try:
+        if getattr(connection,'_pending_channels',None) is None:
+            connection._pending_channels=set(connection.channels)
+        names=tuple(name for name in connection.channels if name in connection._pending_channels)
+    finally:connection.cv.release()
+    current=threading.current_thread()
+    for name in names:
+        reader=getattr(connection,'readers',{}).get(name)
+        if reader is not None and reader is not current:
+            if reader.ident is None:continue
+            reader.join(remaining())
+            if reader.is_alive():continue
+        lock=connection.locks[name]
+        if lock.acquire(timeout=remaining()):
+            try:
+                _acquire_retirement_cv(connection,deadline)
+                try:
+                    if name in connection._pending_channels:
+                        connection.channels[name].close()
+                        connection._pending_channels.remove(name)
+                finally:connection.cv.release()
+            finally:lock.release()
 
 
 class LanTransport:
@@ -570,6 +620,9 @@ class LanTransport:
         with self.lock:
             old=self.connections.get(peer)
             if old is not None and not old.closed:return old
+            if old is not None:
+                _retire_channels(old,deadline)
+                _need(not _pending_channel_names(old,deadline),'SHUTDOWN_DEADLINE')
             _need(self.auth_failures.get(peer)!=self.registry.digest,'AUTH_REJECTED')
             _need(peer!=self.node_id and peer not in self.connecting,'CONNECTING')
             entry=self.registry.peer(peer)
@@ -592,6 +645,11 @@ class LanTransport:
             with self.lock:
                 _need(self.registry.digest==admitted.digest,'POLICY_REVOKED')
                 for tls in channels.values():self.registry.authenticate(tls,peer,application_protocol=self.application_protocol)
+                old=self.connections.get(peer)
+                if old is not None:
+                    _need(old.closed,'DUPLICATE_CONNECTION')
+                    _retire_channels(old,deadline)
+                    _need(not _pending_channel_names(old,deadline),'SHUTDOWN_DEADLINE')
                 # Irreversible ownership transfer: Connection (even a failing
                 # constructor) releases these channels through Connection.close.
                 handed_off=True
@@ -635,7 +693,11 @@ class LanTransport:
                 with self.lock:
                     _need(self.registry.digest==admitted.digest,'POLICY_REVOKED')
                     for tls in channels.values():self.registry.authenticate(tls,identity,application_protocol=self.application_protocol)
-                    _need(identity not in self.connections or self.connections[identity].closed,'DUPLICATE_CONNECTION')
+                    old=self.connections.get(identity)
+                    if old is not None:
+                        _need(old.closed,'DUPLICATE_CONNECTION')
+                        _retire_channels(old,deadline)
+                        _need(not _pending_channel_names(old,deadline),'SHUTDOWN_DEADLINE')
                     _need(len([c for c in self.connections.values() if not c.closed])<5,'CONNECTION_LIMIT')
                     handed_off=True
                     connection=Connection(self,identity,nonce,channels);self.connections[identity]=connection
@@ -662,17 +724,51 @@ class LanTransport:
         raise TransportError('DEADLINE')
 
     def close(self):
-        if self.listener is not None:self.listener.close();self.listener=None
-        connections=list(self.connections.values())
-        # Signal every peer before waiting: a blocked writer may need its peer
-        # reader to observe socket shutdown before it releases SQLite accounting.
-        for connection in connections:connection.close()
+        # Include every cv acquisition, descriptor retry and worker join in
+        # the same caller deadline; never reset the budget after connection.close.
         deadline=time.monotonic()+3
-        workers=[]
-        for connection in connections:
-            wrapper=getattr(connection,'_mux_channel',None)
-            if wrapper is not None:wrapper._abort('MUX_CLOSED');workers.append(wrapper.thread)
-            workers.extend(connection.threads)
-        for worker in workers:
-            if worker is not threading.current_thread():worker.join(max(0,deadline-time.monotonic()))
-        _need(not any(worker.is_alive() for worker in workers if worker is not threading.current_thread()),'SHUTDOWN_DEADLINE')
+        listener=self.listener
+        if listener is not None:self.listener=None;listener.close()
+        connections=list(self.connections.values())
+        failures=[]
+        # Preserve the historical Connection.close() call contract: original
+        # owner-spy fixtures take no deadline keyword. The scoped deadline is
+        # read by the connection and by a second close from the mux wrapper.
+        for connection in connections:connection._shutdown_deadline=deadline
+        try:
+            # Broadcast closure before joining workers (SQLite writers can be
+            # released only after the peer reader observes socket shutdown).
+            for connection in connections:
+                try:connection.close()
+                except TransportError as exc:
+                    if str(exc)!='SHUTDOWN_DEADLINE':raise
+                    failures.append(exc)
+            workers=[]
+            for connection in connections:
+                wrapper=getattr(connection,'_mux_channel',None)
+                if wrapper is not None:
+                    try:wrapper._abort('MUX_CLOSED')
+                    except TransportError as exc:
+                        if str(exc)!='SHUTDOWN_DEADLINE':raise
+                        failures.append(exc)
+                    workers.append(wrapper.thread)
+                workers.extend(connection.threads)
+            for worker in workers:
+                if worker is not threading.current_thread() and worker.ident is not None:
+                    worker.join(max(0,deadline-time.monotonic()))
+            # A worker closing its own transport is never proof of quiescence.
+            # The next external close must be able to retry after it exits.
+            if any(worker.is_alive() for worker in workers):
+                raise TransportError('SHUTDOWN_DEADLINE')
+            for connection in connections:
+                try:
+                    _retire_channels(connection,deadline)
+                    _need(not _pending_channel_names(connection,deadline),'SHUTDOWN_DEADLINE')
+                except TransportError as exc:
+                    if str(exc)!='SHUTDOWN_DEADLINE':raise
+                    failures.append(exc)
+            _need(not failures,'SHUTDOWN_DEADLINE')
+        finally:
+            for connection in connections:
+                if getattr(connection,'_shutdown_deadline',None)==deadline:
+                    del connection._shutdown_deadline
