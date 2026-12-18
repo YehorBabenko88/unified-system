@@ -196,7 +196,7 @@ def _read_exact(sock,n,deadline,on_idle=None):
     return bytes(out)
 
 
-def _read_frame(sock,budget,peer,deadline,on_idle=None):
+def _read_frame(sock,budget,peer,deadline,on_idle=None,cancel=None,*,with_deadline=False):
     first=_read_exact(sock,1,deadline,on_idle)
     body_deadline=time.monotonic()+5 if on_idle is not None else min(deadline,time.monotonic()+5)
     hsize,size=_PREFIX.unpack(first+_read_exact(sock,_PREFIX.size-1,body_deadline))
@@ -208,9 +208,15 @@ def _read_frame(sock,budget,peer,deadline,on_idle=None):
     _need(_uuid(header['message_id']))
     _need(header['traffic_class']!='control' or header['kind']=='MUX_FRAGMENT' or size<=MAX_CONTROL,'FRAME_BOUNDS')
     _need(header['kind'] not in ('OPEN','CREDIT','PING','PONG') or size==0,'FRAME_BOUNDS')
-    budget.wait_take('rx',peer,header['traffic_class'],_PREFIX.size+hsize+size,deadline=body_deadline)
+    budget.wait_take('rx',peer,header['traffic_class'],_PREFIX.size+hsize+size,deadline=body_deadline,cancel=cancel)
+    # A durable debit is not permission to accept a frame after expiry.
+    # In particular, zero-length control payloads never enter _read_exact.
+    if cancel is not None and cancel.is_set():raise TransportError('CANCELLED')
+    _need(time.monotonic()<body_deadline,'DEADLINE')
     payload=_read_exact(sock,size,body_deadline)
-    return header,payload
+    if cancel is not None and cancel.is_set():raise TransportError('CANCELLED')
+    _need(time.monotonic()<body_deadline,'DEADLINE')
+    return (header,payload,body_deadline) if with_deadline else (header,payload)
 
 
 def _write_frame(sock,lock,budget,peer,kind,stream,traffic_class,payload,value,deadline,cancel=None,message_id=None):
@@ -241,6 +247,12 @@ class Delivery:
     record_kind: str='APP'
 
 
+class _Cancellation:
+    """Preserve caller cancellation and stop accounting as soon as we close."""
+    def __init__(self,closed,caller):self.closed,self.caller=closed,caller
+    def is_set(self):return self.closed.is_set() or self.caller is not None and self.caller.is_set()
+
+
 class Connection:
     def __init__(self,owner,peer,nonce,channels):
         self.owner,self.peer_id,self.nonce=owner,peer,nonce
@@ -251,13 +263,19 @@ class Connection:
         self.last_rx=self.created_at
         self.outgoing=deque();self.incoming=deque();self.queued_bytes=0
         self.tx_streams={};self.rx_streams={};self.reserved=0;self.control_held=0
-        self.threads=[]
-        for name in ('control','data'):
-            thread=threading.Thread(target=self._reader,args=(name,),daemon=True)
-            self.threads.append(thread);thread.start()
-        for control_only in (True,False):
-            thread=threading.Thread(target=self._sender,args=(control_only,),daemon=True);self.threads.append(thread);thread.start()
-        thread=threading.Thread(target=self._heartbeat,daemon=True);self.threads.append(thread);thread.start()
+        self.threads=[];self.readers={}
+        # From here on this Connection owns the channels: any failure releases
+        # them through close(), which waits for already started readers.
+        try:
+            for name in ('control','data'):
+                thread=threading.Thread(target=self._reader,args=(name,),daemon=True)
+                self.threads.append(thread);self.readers[name]=thread;thread.start()
+            for control_only in (True,False):
+                thread=threading.Thread(target=self._sender,args=(control_only,),daemon=True);self.threads.append(thread);thread.start()
+            thread=threading.Thread(target=self._heartbeat,daemon=True);self.threads.append(thread);thread.start()
+        except BaseException:
+            self.readers={k:t for k,t in self.readers.items() if t.ident is not None}
+            self.close('CONNECTION_START_FAILED');raise
 
     def _heartbeat(self):
         try:
@@ -273,7 +291,7 @@ class Connection:
     def _emit(self,kind,stream,cls,payload=b'',value=0,*,deadline=None,cancel=None,message_id=None):
         self._current();channel='data' if kind=='MUX_FRAGMENT' or kind=='APP' and cls!='control' else 'control'
         _write_frame(self.channels[channel],self.locks[channel],self.owner.budget,self.peer_id,
-                     kind,stream,cls,payload,value,deadline or time.monotonic()+5,cancel,message_id)
+                     kind,stream,cls,payload,value,deadline or time.monotonic()+5,_Cancellation(self.closed_event,cancel),message_id)
 
     def send(self,payload,traffic_class='live',*,stream_id=None,deadline=None,cancel=None):
         return self._send(payload,traffic_class,stream_id=stream_id,deadline=deadline,cancel=cancel,kind='APP')
@@ -301,6 +319,13 @@ class Connection:
                 if cancel is not None and cancel.is_set():raise TransportError('CANCELLED')
                 _need(time.monotonic()<deadline,'OVERLOADED')
                 self.cv.wait(.01);self._current()
+            # Admission may have waited or reserved memory after cancellation.
+            # Refuse before publishing a job or opening a stream; we own the
+            # reservation until publication transfers it to the sender.
+            if cancel is not None and cancel.is_set():
+                self.owner.memory.release(len(payload));raise TransportError('CANCELLED')
+            if time.monotonic()>=deadline:
+                self.owner.memory.release(len(payload));raise TransportError('DEADLINE')
             # Capacity wait releases cv; another sender may have opened this
             # stream in the meantime. Never replace its cumulative credit state.
             prior=self.tx_streams.get(stream)
@@ -326,8 +351,9 @@ class Connection:
                 with self.cv:
                     if self.closed:return
                     job=None;open_stream=None
-                    candidates=(j for j in self.outgoing if (j['kind']=='APP' and j['cls']=='control')==control_only)
-                    for candidate in sorted(candidates,key=lambda j:('control','live','bulk').index(j['cls'])):
+                    candidates=sorted((j for j in self.outgoing if (j['kind']=='APP' and j['cls']=='control')==control_only),
+                                      key=lambda j:('control','live','bulk').index(j['cls']))
+                    for candidate in candidates:
                         if candidate['error'] or time.monotonic()>=candidate['deadline'] or candidate['cancel'] is not None and candidate['cancel'].is_set():
                             job=candidate;break
                         stream=self.tx_streams.get(candidate['stream'])
@@ -335,7 +361,14 @@ class Connection:
                             stream['opened']=True;open_stream=(candidate['stream'],stream['cls']);break
                         if stream and stream['sent']+len(candidate['payload'])>stream['grant']:continue
                         job=candidate;break
-                    if open_stream is None and job is None:self.cv.wait(.01);continue
+                    if open_stream is None and job is None:
+                        # Queue publication, CREDIT and close notify this condition.
+                        # A plain caller Event cannot notify it; retain cancellation polling.
+                        if not candidates:self.cv.wait()
+                        else:
+                            remaining=max(0,min(j['deadline'] for j in candidates)-time.monotonic())
+                            self.cv.wait(min(.01,remaining) if any(j['cancel'] is not None for j in candidates) else min(remaining,threading.TIMEOUT_MAX))
+                        continue
                     if job:
                         self.outgoing.remove(job)
                         if job['cancel'] is not None and job['cancel'].is_set():job['error']='CANCELLED'
@@ -357,56 +390,70 @@ class Connection:
                         job['done'].set();self.cv.notify_all()
         except (OSError,ValueError) as exc:self.close(str(exc))
 
+    def _rx_current(self,deadline):
+        # Called under cv: do not admit a frame that expired waiting for it.
+        self._current()
+        _need(time.monotonic()<deadline,'DEADLINE')
+
     def _reader(self,channel):
         try:
             while not self.closed:
-                h,payload=_read_frame(self.channels[channel],self.owner.budget,self.peer_id,time.monotonic()+IDLE_TIMEOUT,
-                                      on_idle=lambda:time.monotonic()-self.last_rx<IDLE_TIMEOUT)
-                self.last_rx=time.monotonic()
-                self._current();kind=h['kind'];stream=h['stream'];cls=h['traffic_class']
-                if kind in ('PING','PONG'):
-                    _need(channel=='control' and cls=='control' and stream==0 and h['value']==0 and not payload)
-                    if kind=='PING':self._emit('PONG',0,'control')
-                elif kind=='OPEN':
-                    _need(channel=='control' and cls=='control' and not payload and 1<=stream<=MAX_STREAMS and h['value'] in (1,2,3))
-                    is_mux=h['value']==3
-                    _need(not is_mux or self.owner.application_protocol==MUX_PROTOCOL and stream==16,'MUX_NOT_NEGOTIATED')
-                    _need(is_mux or self.owner.application_protocol!=MUX_PROTOCOL or stream!=16)
-                    stream_class={1:'live',2:'bulk',3:'control'}[h['value']]
-                    _need(_ROLES[stream_class] in self.owner.registry.peer(self.peer_id).roles,'CLASS_NOT_ADMITTED')
-                    with self.cv:
-                        self._current()
+                h,payload,deadline=_read_frame(self.channels[channel],self.owner.budget,self.peer_id,time.monotonic()+IDLE_TIMEOUT,
+                                      on_idle=lambda:time.monotonic()-self.last_rx<IDLE_TIMEOUT,cancel=self.closed_event,with_deadline=True)
+                kind=h['kind'];stream=h['stream'];cls=h['traffic_class'];response=None
+                with self.cv:
+                    self._rx_current(deadline)
+                    if kind in ('PING','PONG'):
+                        _need(channel=='control' and cls=='control' and stream==0 and h['value']==0 and not payload)
+                        if kind=='PING':response=('PONG',0,0)
+                    elif kind=='OPEN':
+                        _need(channel=='control' and cls=='control' and not payload and 1<=stream<=MAX_STREAMS and h['value'] in (1,2,3))
+                        is_mux=h['value']==3
+                        _need(not is_mux or self.owner.application_protocol==MUX_PROTOCOL and stream==16,'MUX_NOT_NEGOTIATED')
+                        _need(is_mux or self.owner.application_protocol!=MUX_PROTOCOL or stream!=16)
+                        stream_class={1:'live',2:'bulk',3:'control'}[h['value']]
+                        _need(_ROLES[stream_class] in self.owner.registry.peer(self.peer_id).roles,'CLASS_NOT_ADMITTED')
                         _need(stream not in self.rx_streams and len(self.rx_streams)<MAX_STREAMS)
                         _need(self.owner.memory.take(WINDOW),'OVERLOADED')
+                        try:self._rx_current(deadline)
+                        except BaseException:
+                            self.owner.memory.release(WINDOW);raise
                         self.reserved+=WINDOW;self.rx_streams[stream]=dict(cls=stream_class,grant=WINDOW,received=0)
-                    self._emit('CREDIT',stream,'control',value=WINDOW)
-                elif kind=='CREDIT':
-                    _need(channel=='control' and cls=='control' and not payload)
-                    with self.cv:
-                        self._current()
+                        response=('CREDIT',stream,WINDOW)
+                    elif kind=='CREDIT':
+                        _need(channel=='control' and cls=='control' and not payload)
                         s=self.tx_streams.get(stream);_need(s is not None)
                         if h['value']>s['grant']:
                             _need(h['value']-s['sent']<=WINDOW,'CREDIT_BOUNDS')
+                            self._rx_current(deadline)
                             s['grant']=h['value']
                         self.cv.notify_all()
-                else:
-                    _need(kind in ('APP','MUX_FRAGMENT') and h['value']==0 and len(payload)>0)
-                    if kind=='MUX_FRAGMENT':
-                        _need(self.owner.application_protocol==MUX_PROTOCOL and channel=='data' and cls=='control' and stream==16,'MUX_NOT_NEGOTIATED')
-                    elif channel=='data':_need(cls!='control' and (self.owner.application_protocol!=MUX_PROTOCOL or stream!=16))
-                    _need(_ROLES[cls] in self.owner.registry.peer(self.peer_id).roles,'CLASS_NOT_ADMITTED')
-                    with self.cv:
-                        self._current()
+                    else:
+                        _need(kind in ('APP','MUX_FRAGMENT') and h['value']==0 and len(payload)>0)
+                        if kind=='MUX_FRAGMENT':
+                            _need(self.owner.application_protocol==MUX_PROTOCOL and channel=='data' and cls=='control' and stream==16,'MUX_NOT_NEGOTIATED')
+                        elif channel=='data':_need(cls!='control' and (self.owner.application_protocol!=MUX_PROTOCOL or stream!=16))
+                        _need(_ROLES[cls] in self.owner.registry.peer(self.peer_id).roles,'CLASS_NOT_ADMITTED')
                         _need(len(self.incoming)<MAX_QUEUE,'OVERLOADED')
                         if channel=='control':
                             _need(cls=='control' and stream==0 and len(payload)<=MAX_CONTROL)
                             _need(self.control_held+len(payload)<=65536 and self.owner.memory.take(len(payload)),'OVERLOADED')
+                            try:self._rx_current(deadline)
+                            except BaseException:
+                                self.owner.memory.release(len(payload));raise
                             self.control_held+=len(payload)
                         else:
                             s=self.rx_streams.get(stream)
                             _need(s is not None and s['cls']==cls and s['received']+len(payload)<=s['grant'],'CREDIT_BOUNDS')
+                            self._rx_current(deadline)
                             s['received']+=len(payload)
                         self.incoming.append(Delivery(self.peer_id,stream,cls,h['message_id'],payload,kind));self.cv.notify_all()
+                    self.last_rx=time.monotonic()
+                # Never hold cv across budget waits or TLS writes. Responses
+                # inherit the admitted frame's body deadline, not a fresh 5s.
+                if response is not None:
+                    _need(time.monotonic()<deadline,'DEADLINE')
+                    self._emit(response[0],response[1],'control',value=response[2],deadline=deadline)
         except (OSError,ValueError) as exc:self.close(str(exc))
 
     def receive(self,*,deadline=None,cancel=None):
@@ -422,8 +469,12 @@ class Connection:
             while not any(d.record_kind==record_kind for d in self.incoming):
                 self._current()
                 if cancel is not None and cancel.is_set():raise TransportError('CANCELLED')
-                _need(time.monotonic()<deadline,'DEADLINE');self.cv.wait(.01)
+                remaining=deadline-time.monotonic()
+                _need(remaining>0,'DEADLINE')
+                self.cv.wait(min(.01,remaining) if cancel is not None else min(remaining,threading.TIMEOUT_MAX))
             self._current()
+            if cancel is not None and cancel.is_set():raise TransportError('CANCELLED')
+            _need(time.monotonic()<deadline,'DEADLINE')
             delivery=min((d for d in self.incoming if d.record_kind==record_kind),key=lambda d:('control','live','bulk').index(d.traffic_class))
             self.incoming.remove(delivery)
             if delivery.stream_id:
@@ -446,7 +497,24 @@ class Connection:
         for sock in self.channels.values():
             try:sock.shutdown(socket.SHUT_RDWR)
             except OSError:pass
-            sock.close()
+        # OpenSSL keeps the raw descriptor number. Freeing it while this
+        # channel's reader is inside SSL_read, or a writer inside send, lets the
+        # next file that reuses the number be read as TLS and receive the fatal
+        # alert or pending record (observed: a TLS alert at offset 5 of a budget
+        # SQLite file). Shutdown above wakes both; release the descriptor only
+        # after the channel reader has exited and under the write lock. If either
+        # does not happen in time keep the descriptor open (the socket finalizer
+        # closes it later) rather than risk writing into another file.
+        current=threading.current_thread()
+        for name,sock in self.channels.items():
+            reader=getattr(self,'readers',{}).get(name)
+            if reader is not None and reader is not current:
+                reader.join(5)
+                if reader.is_alive():continue
+            lock=self.locks[name]
+            if lock.acquire(timeout=5):
+                try:sock.close()
+                finally:lock.release()
 
 
 class LanTransport:
@@ -508,7 +576,7 @@ class LanTransport:
             admitted=self.registry
             _need(len([c for c in self.connections.values() if not c.closed])<5,'CONNECTION_LIMIT')
             self.connecting.add(peer)
-        channels={};raw=None;acquired=False
+        channels={};raw=None;acquired=False;handed_off=False
         try:
             acquired=self.attempts.acquire(timeout=max(0,deadline-time.monotonic()))
             _need(acquired,'DEADLINE');nonce=str(uuid.uuid4())
@@ -524,6 +592,9 @@ class LanTransport:
             with self.lock:
                 _need(self.registry.digest==admitted.digest,'POLICY_REVOKED')
                 for tls in channels.values():self.registry.authenticate(tls,peer,application_protocol=self.application_protocol)
+                # Irreversible ownership transfer: Connection (even a failing
+                # constructor) releases these channels through Connection.close.
+                handed_off=True
                 connection=Connection(self,peer,nonce,channels);self.connections[peer]=connection
             return connection
         except ssl.SSLError as exc:
@@ -537,14 +608,14 @@ class LanTransport:
         finally:
             with self.lock:self.connecting.discard(peer)
             if acquired:self.attempts.release()
-            if peer not in self.connections or self.connections[peer].channels is not channels:
+            if not handed_off:
                 for sock in channels.values():sock.close()
             if raw is not None:raw.close()
 
     def accept(self,*,deadline=None):
         _need(self.listener is not None)
         deadline=time.monotonic()+5 if deadline is None else deadline
-        channels={};identity=None;nonce=None;raw=None
+        channels={};identity=None;nonce=None;raw=None;handed_off=False
         with self.accept_lock:
             with self.lock:admitted=self.registry
             try:
@@ -566,12 +637,13 @@ class LanTransport:
                     for tls in channels.values():self.registry.authenticate(tls,identity,application_protocol=self.application_protocol)
                     _need(identity not in self.connections or self.connections[identity].closed,'DUPLICATE_CONNECTION')
                     _need(len([c for c in self.connections.values() if not c.closed])<5,'CONNECTION_LIMIT')
+                    handed_off=True
                     connection=Connection(self,identity,nonce,channels);self.connections[identity]=connection
                 return connection
             except ssl.SSLError as exc:raise TransportError('AUTH_REJECTED') from exc
             except (OSError,BudgetError) as exc:raise TransportError('DISCONNECTED') from exc
             finally:
-                if identity not in self.connections or self.connections[identity].channels is not channels:
+                if not handed_off:
                     for sock in channels.values():sock.close()
                 if raw is not None:raw.close()
 
@@ -591,4 +663,16 @@ class LanTransport:
 
     def close(self):
         if self.listener is not None:self.listener.close();self.listener=None
-        for connection in list(self.connections.values()):connection.close()
+        connections=list(self.connections.values())
+        # Signal every peer before waiting: a blocked writer may need its peer
+        # reader to observe socket shutdown before it releases SQLite accounting.
+        for connection in connections:connection.close()
+        deadline=time.monotonic()+3
+        workers=[]
+        for connection in connections:
+            wrapper=getattr(connection,'_mux_channel',None)
+            if wrapper is not None:wrapper._abort('MUX_CLOSED');workers.append(wrapper.thread)
+            workers.extend(connection.threads)
+        for worker in workers:
+            if worker is not threading.current_thread():worker.join(max(0,deadline-time.monotonic()))
+        _need(not any(worker.is_alive() for worker in workers if worker is not threading.current_thread()),'SHUTDOWN_DEADLINE')

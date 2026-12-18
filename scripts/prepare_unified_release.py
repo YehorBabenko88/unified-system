@@ -66,6 +66,9 @@ def main():
         sys.modules[name]=module;exec(compile(source[filename],module.__file__,'exec'),module.__dict__)
     api=sys.modules['unified_system.release_manifest'];manifest=strict(bounded(a.template,1048576))
     api.validate_manifest(manifest,expected_publisher=a.publisher)
+    # Historical source-only preparation is not the physical v5 builder.
+    # Refuse before creating output until the signed sidecar composition exists.
+    need(manifest['schema']=='unified.release.v4')
     modules=output/'modules';modules.mkdir()
     for value in manifest['modules'].values():
         descriptor=value['artifact'];path=local(artifacts/descriptor['path'],file=True)

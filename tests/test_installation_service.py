@@ -6,10 +6,13 @@ from tests.test_lab_release import fixture
 from unified_system import lab_release
 from unified_system.installation_service import ServiceResource,service_plan,parse_service_sid,WindowsServiceBoundary
 
+# Inert simulated System32: production powershell_argv path guard is NOT mocked.
+FAKE_SYSTEM32 = Path(tempfile.gettempdir()).resolve() / 'UnifiedInertSystem32'
+
 class FakeWindows:
  def __init__(self):self.calls=[];self.service=None;self.fault=None;self.acl='a'*64;self.host='TEST-PC'
  def computer_name(self):return self.host
- def native_tools(self):return {'sc':{'path':str(Path(tempfile.gettempdir()).resolve()/'fixture-sc.exe'),'sha256':'a'*64},'powershell':{'path':str(Path(tempfile.gettempdir()).resolve()/'fixture-powershell.exe'),'sha256':'b'*64}}
+ def native_tools(self):return {'sc':{'path':str(Path(tempfile.gettempdir()).resolve()/'fixture-sc.exe'),'sha256':'a'*64},'powershell':{'path':str(FAKE_SYSTEM32/'WindowsPowerShell/v1.0/powershell.exe'),'sha256':'b'*64}}
  def sid(self,name):return 'S-1-5-80-1-2-3-4-5'
  def call(self,action,plan,guard):
   if guard is None or guard(action,plan['plan_sha256']) is not True:raise ValueError('approval')
@@ -33,10 +36,10 @@ class ServiceResourceTests(unittest.TestCase):
  def setUp(self):
   self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name).resolve()
   self.source=self.root/'capsule';self.source.mkdir();manifest=fixture(self.source)
-  for name,raw in {'runtime/nssm/nssm.exe':b'INERT_WRAPPER','runtime/python/python.exe':b'INERT_PYTHON','sources/unified-system/unified_system/owned_python.py':b'INERT_BOOTSTRAP'}.items():
+  for name,raw in {'runtime/nssm/nssm.exe':b'INERT_WRAPPER','runtime/python/python.exe':b'INERT_PYTHON','sources/unified_system/unified_system/owned_python.py':b'INERT_BOOTSTRAP'}.items():
    path=self.source/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
-  entry=self.source/'sources/unified-system/unified_system/service_entry.py';entry.write_bytes((Path(__file__).resolve().parents[1]/'unified_system/service_entry.py').read_bytes().replace(b'\r\n',b'\n')) # LF Git-blob fixture, not production normalization
-  helper=self.source/'sources/unified-system/unified_system/service_bootstrap.py';helper.write_bytes((Path(__file__).resolve().parents[1]/'unified_system/service_bootstrap.py').read_bytes().replace(b'\r\n',b'\n'))
+  entry=self.source/'sources/unified_system/unified_system/service_entry.py';entry.write_bytes((Path(__file__).resolve().parents[1]/'unified_system/service_entry.py').read_bytes().replace(b'\r\n',b'\n')) # LF Git-blob fixture, not production normalization
+  helper=self.source/'sources/unified_system/unified_system/service_bootstrap.py';helper.write_bytes((Path(__file__).resolve().parents[1]/'unified_system/service_bootstrap.py').read_bytes().replace(b'\r\n',b'\n'))
   from tests.test_lab_capsule_builder import builder
   manifest['files'],manifest['directories']=builder.inventory(self.source)
   raw=lab_release.canonical(manifest);(self.source/'lab-release.json').write_bytes(raw);self.pin=hashlib.sha256(raw).hexdigest()
@@ -90,24 +93,24 @@ class ServiceResourceTests(unittest.TestCase):
 
  def republish_entry(self,raw):
   import json
-  entry='sources/unified-system/unified_system/service_entry.py'
+  entry='sources/unified_system/unified_system/service_entry.py'
   (self.source/entry).write_bytes(raw)
   manifest=json.loads((self.source/'lab-release.json').read_bytes())
   manifest['files'][entry]={'sha256':hashlib.sha256(raw).hexdigest(),'bytes':len(raw)}
   published=lab_release.canonical(manifest);(self.source/'lab-release.json').write_bytes(published);self.pin=hashlib.sha256(published).hexdigest()
  def test_crlf_operator_checkout_accepts_exact_reviewed_lf_capsule(self):
   import unified_system.installation_service as service
-  raw=(self.source/'sources/unified-system/unified_system/service_entry.py').read_bytes();self.assertNotIn(b'\r\n',raw)
+  raw=(self.source/'sources/unified_system/unified_system/service_entry.py').read_bytes();self.assertNotIn(b'\r\n',raw)
   operator=self.root/'crlf-operator';operator.mkdir();(operator/'service_entry.py').write_bytes(raw.replace(b'\n',b'\r\n'))
   self.assertNotEqual(hashlib.sha256((operator/'service_entry.py').read_bytes()).hexdigest(),hashlib.sha256(raw).hexdigest())
   manifest_before=(self.source/'lab-release.json').read_bytes()
   with patch.object(service,'__file__',str(operator/'installation_service.py')):
    plan=self.plan();resource=ServiceResource.create(plan,self.backend,self.guard)
    self.assertEqual(resource.inspect(self.guard)['status'],'STOPPED_RESOURCE_RECORDED')
-  self.assertEqual((self.source/'sources/unified-system/unified_system/service_entry.py').read_bytes(),raw)
+  self.assertEqual((self.source/'sources/unified_system/unified_system/service_entry.py').read_bytes(),raw)
   self.assertEqual((self.source/'lab-release.json').read_bytes(),manifest_before)
  def test_crlf_candidate_and_executing_candidate_remain_unadmitted_even_resealed(self):
-  raw=(self.source/'sources/unified-system/unified_system/service_entry.py').read_bytes();marker=self.root/'candidate-executed'
+  raw=(self.source/'sources/unified_system/unified_system/service_entry.py').read_bytes();marker=self.root/'candidate-executed'
   executing=('from pathlib import Path\nPath('+repr(str(marker))+').write_text("EXECUTED")\n').encode()+raw
   for modified in (raw.replace(b'\n',b'\r\n'),executing):
    with self.subTest(crlf=modified!=executing):
@@ -119,7 +122,7 @@ class ServiceResourceTests(unittest.TestCase):
  def test_missing_or_wrong_bootstrap_member_fails_even_with_resealed_capsule(self):
   import json
   from tests.test_lab_capsule_builder import builder
-  helper=self.source/'sources/unified-system/unified_system/service_bootstrap.py'
+  helper=self.source/'sources/unified_system/unified_system/service_bootstrap.py'
   for missing in (False,True):
    if missing:helper.unlink()
    else:helper.write_bytes(b'UNREVIEWED_BOOTSTRAP')
@@ -215,7 +218,7 @@ class ServiceResourceTests(unittest.TestCase):
   with patch.dict(os.environ,{'PSModulePath':str(modules)}):safe=service._environment()
   self.assertEqual(safe['PSModulePath'],str(service._system_directory()/'WindowsPowerShell/v1.0/Modules'))
   safe_command=phase('ENTRY')+phase('SAFE_LOOKUP_BEGIN')+command+';'+phase('SAFE_LOOKUP_END')+phase('DONE')
-  result=run_phased([executable,'-NoProfile','-NonInteractive','-Command',safe_command],env=safe)
+  result=run_phased(service.powershell_argv(executable,safe_command),env=safe,cwd=service.child_directory())
   self.assertEqual(result.returncode,0);self.assertIn(b'POISON_NOT_FOUND',result.stdout);self.assertFalse(marker.exists())
 
  @unittest.skipUnless(os.name=='nt','GetSystemDirectoryW native path consistency')
@@ -245,7 +248,17 @@ class ServiceResourceTests(unittest.TestCase):
   env=service._environment();env['UNIFIED_TEST_MODULE']=str(module)
   # These child processes only emit known strings; no SCM/ACL API is called.
   command+=";$ps=Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\\v1.0\\powershell.exe';$child=\"[Console]::OutputEncoding=[Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage);[Console]::Write('C:\\LAB\\'+[char]0xdc+[char]0xe9)\";$enc=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($child));$value=[UnifiedStoppedServiceNative]::Run($ps,('-NoProfile -NonInteractive -EncodedCommand '+$enc));if($value -cne ('C:\\LAB\\'+[char]0xdc+[char]0xe9)){throw 'UNICODE_ROUNDTRIP_REJECTED'};$large=\"[Console]::Write(('x'*70000))\";$enc=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($large));$limited=$false;try{$null=[UnifiedStoppedServiceNative]::Run($ps,('-NoProfile -NonInteractive -EncodedCommand '+$enc))}catch{$limited=$true};if(-not $limited){throw 'OUTPUT_CAP_NOT_ENFORCED'};Write-Output 'UNICODE_AND_OUTPUT_BOUND_VERIFIED'"
-  result=subprocess.run([service._native_tools()['powershell']['path'],'-NoProfile','-NonInteractive','-Command',command],env=env,capture_output=True,timeout=30)
+  from tests.native_phase_diagnostics import phase,run_phased
+  command=phase('ENTRY')+command.replace('$null=[Management.Automation.Language.Parser]::ParseFile',phase('PARSE_BEGIN')+'$null=[Management.Automation.Language.Parser]::ParseFile',1)
+  command=command.replace(';if($e.Count)', ';'+phase('PARSE_END')+'if($e.Count)',1)
+  command=command.replace('$m=Import-Module',phase('IMPORT_BEGIN')+'$m=Import-Module',1)
+  command=command.replace(';& $m {Add-Type',';'+phase('IMPORT_END')+'& $m {'+phase('COMPILE_BEGIN')+'Add-Type',1)
+  command=command.replace(";Write-Output 'DECLARATIONS_COMPILED'",';'+phase('COMPILE_END')+"Write-Output 'DECLARATIONS_COMPILED'",1)
+  command=command.replace('$value=[UnifiedStoppedServiceNative]::Run',phase('UNICODE_BEGIN')+'$value=[UnifiedStoppedServiceNative]::Run',1)
+  command=command.replace(';if($value -cne',';'+phase('UNICODE_END')+'if($value -cne',1)
+  command=command.replace('try{$null=[UnifiedStoppedServiceNative]::Run',phase('CAP_BEGIN')+'try{$null=[UnifiedStoppedServiceNative]::Run',1)
+  command=command.replace(';if(-not $limited)',';'+phase('CAP_END')+'if(-not $limited)',1)+';'+phase('DONE')
+  result=run_phased(service.powershell_argv(service._native_tools()['powershell']['path'],command),env=env,timeout=30,cwd=service.child_directory())
   self.assertEqual(result.returncode,0,result.stderr.decode(errors='replace'));self.assertIn(b'DECLARATIONS_COMPILED',result.stdout);self.assertIn(b'UNICODE_AND_OUTPUT_BOUND_VERIFIED',result.stdout)
 
  def test_static_module_no_start_stop_delete_or_policy_bypass(self):
