@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Deletes the 141 old Terminan branches (all except main, claude/archive-terminan-branches-20261218
+# and claude/terminan-main-consolidation-20261218). Deleting a pull request's head branch closes
+# that pull request on GitHub (123 open PRs). Run from a clone of YehorBabenko88/Terminan.
+# Refuses to run unless the archive ref still has every tip as a parent; skips any branch that moved.
+set -euo pipefail
+ARCHIVE=098490951be77d947c8dcb97b7348cf759cace7b
+git fetch origin claude/archive-terminan-branches-20261218
+[ "$(git rev-parse FETCH_HEAD)" = "$ARCHIVE" ] || { echo "archive ref changed; stop"; exit 1; }
+parents=$(git rev-list --parents -n1 "$ARCHIVE")
+remote=$(git ls-remote --heads origin)
+del=()
+while read -r branch sha; do
+  case " $parents " in *" $sha "*) ;; *) echo "not archived: $branch"; exit 1;; esac
+  if grep -q "^$sha	refs/heads/$branch\$" <<<"$remote"; then del+=("$branch"); else echo "skip (moved or gone): $branch"; fi
+done <<'LIST'
+archive/agents-20261205 fac18e1668ed7f0b1e557659d292ba7a45faa304
+archive/meta_analyse-repo-20261205 0e07de4256ed65e00332aefb717907d4d8342715
+audit/bybit-history-research-overlay-20261030 2dc84750df5e119ee1740dd82d845662ca35b13b
+audit/cache-reliability-20261029 7e69e76a8733535d6897db92a534e6de118432ff
+audit/codex-ls5-port-20261014 c711f9ce13678e3777c9707a2f34b5c30ce2dbb8
+audit/codex-trade-contract-validation-20261013 15c8fcf835db23ca1cbea1f7d2705fa99b41fac9
+audit/dom-snapshot-recovery-20261013 d1ba232e40d471894da6d5d84d078c8d73a97c46
+audit/dom-ui-perf-independent-20261026 7aca6728dba2c8be8499d8931a801046e9d59b26
+audit/g0-evidence-provenance-20261026 7dc96691717b24c6b748e8f5dae96aa5dedc2ebe
+audit/g0-physical-readonly-preflight-20261026 cee3a266c5bd10c8555645b63ab2ffd99a650cca
+audit/integration-contracts-20261026 e5dd9efdea6cd6a99d8e266aa0448852c740e76d
+audit/issue-86-unified-terminal-20261119 ffe7abfc172a97fffdbde1b2d388e73c016eddcf
+audit/mathlab-tamper-e2e-rejection-20261030 2a261aa753f8bd5f592a4e8cc0e46f9b163c1ee6
+audit/pinned-data-contracts-20261026 d7917776bafc43d469a634b8fe7161fc0e58ebe2
+audit/r4-session-contract-plan-20261027 40c3d0f0c3ae75a0cf08a58cfc04239d0c8353dd
+audit/reliability-fault-injection-g0-20261026 62431d91a3fcf867a14e4dacf7124bfafa4b20ef
+audit/repo-hardening-20261030 1222a60dc779213d5e2b718fa4265d7a12e5ac83
+audit/security-g0-host-20261026 bd177e28ce4e16afde6325228438a0c3239349a6
+audit/unified-browser-errors-20261030 3bc09548039d3a14752ad30d7998e9bd5bd99da8
+audit/unified-visual-qa-20261030 825c4900876d32bef799bb07dc19817058d33371
+audit/windows-browser-g0-20261026 6054a0e030933b46d33537e89b9cfbc5c1e996c7
+audit/windows-g0-independent-20261026 3523908cd0ea13d4f02abf9cf2b27f09313e35d7
+claude/confident-hamilton-xbtze5 889a0c866d674d77f37a940b36ac01c0d6acdc44
+claude/d-terminan-meta-transfer-20261125 013684d70c65e7e149aa810ad90b7de36c1129f2
+claude/terminan-control-20261213 7e0b3571ab42f4dd0ab9be10bb643e40bf8c069e
+claude/terminan-donor-links-20261213 050361de76f38936c801366a860948b98895b2e2
+claude/terminan-meta-ingest-20261213 a6ca5613f9871b3fba4a0ae3f1066d9fbea297ca
+claude/terminan-qual-r103-port 367f5267df550eeb255633c5672a23a6a29622c7
+claude/terminan-qual-r104-math-service 7e0b3571ab42f4dd0ab9be10bb643e40bf8c069e
+codex/canonical-book-tape-20261120 6b3bf959f0e7f253539433b7513da0309628661e
+codex/canonical-causal-journal-20261120 3b2d38559c20b1fc21c939182c06b4e3bae368d2
+codex/canonical-causal-session-20261120 0d1b0ac5c83f1a193c22b811980a8d2fb6d59461
+codex/canonical-causal-settlement-20261120 61badd99c7c510782ca4fb173123c69c8d669372
+codex/canonical-causal-transitions-20261120 61097c0e599ec70e5d074889f709947a55d0a83d
+codex/canonical-cohort-ci-20261120 79e1fd2688914cee786173bb0c67fba342dcfcb4
+codex/canonical-frozen-results-20261120 b3488e13640cd5cffce844accd982aa6f67e2288
+codex/canonical-signal-admission-20261120 d4bb93436e4184fb3bd031116ae0acd00a2bdeac
+codex/canonical-strategy-execution-20261120 44c1d339d6fdad6d0cb8628faaf1e8d0bb700f0d
+codex/canonical-terminal-analytics-20261120 9d57a540e9cf05ba56dce1a4c90d8e7b76455c63
+codex/canonical-terminal-capabilities-20261120 a5f718d6a1bc08de11b2decbad6e2243c7bf9a88
+codex/canonical-terminal-cohort-20261120 b99913690ce29ce60e73414cc4d626ca989916ce
+codex/canonical-terminal-release-20261120 75a906d36574bfdc19acd966e79a6c168dc71ad4
+codex/desktop-policy-map-20261120 221a2562f70558e7753a92499fee1c3f2e706bfb
+codex/fix-all-visible-funding-20261120 1ba6dd183935907957593906f73360b68039530a
+codex/fix-causal-funding-gap-20261120 b22e826a86d362db3c9a46c8f1c1e5cba8984bd1
+codex/fix-causal-input-channels-20261120 d9929da9b6779b583116419f7616522ff193e9c5
+codex/historical-archive-readonly-20261120 28f475cd237037837be20af0cf6289150168e70a
+codex/infrastructure-consumer-validation-20261030 d10cee69b4fc599e588c88ba105ef77d0c6ff0af
+codex/instrument-research-overlay-20261030 eafdc320a9bdb218d4bbadc3c590f98906932689
+codex/math-s-job-metrics-r76 0ec70f654236791990b6d85f7e931c37df381440
+codex/math-v21-adapter 91e3159d9ca1621b30fe0a4b23ab490cde0128e6
+codex/private-market-data-client-20261120 f20eef4bb3050412f1e1a72bf57f212cccdc5d22
+codex/r2-terminan-grid-consumer 78743ed7efd3206483667c4b42fd21e41733cf2f
+codex/r3-memory-reader cd09b974042b061ed65251da59ecb3f920468e46
+codex/r4-bounded-book-20261030 dbbc1c6c3b3982280af6f20b70980e4caf151b4c
+codex/release-paper-recovery-20261119 a88cef10a910d17b32cdcf483950be9dfa087649
+codex/research-rules-bps-20261120 2b1b6c7c4e9b384cc99fa204adc987ea2b95e494
+codex/scientific-lab-usability-20261030 0d0bb679a279fd251d3d2cc8a5ad763b0cc24910
+codex/stage10-d-paper-ledger bcbdec7bcd9131a062d90c0ab8dcda6c38ffa590
+codex/stage11-d-grid-quality-ui 22240c4f348a7bc07b5bc8542a99f39f388c97a7
+codex/terminal-ci-contract-20261120 e1503da224171a6756043cdfe6abf6424c95644e
+codex/terminal-owned-recovery-20261120 f0df714a07b05b9da08465a29ca49e96c91eb099
+codex/terminal-owned-recovery-state-20261120 042b075dda0fc8cf6bb829d758632cfa989e8e55
+codex/terminan-meta-review-fixes-20261213 6273184022aa08c55495c92c2d1f22015628ec52
+codex/terminan-research-import-20261120 353d16b2126609579018fafe3f76047b465bb289
+codex/terminan-unused-contracts-20261120 8e3839ad9626f8032d97a3024bb9cb01314bd085
+codex/unified-display-contract-fixes-20261030 191ca3a5a0288a72a290471898fdd6ade71ac365
+codex/visual-scientific-lab-20261030 4312d91d4358cbeba368ff997d70d48afb1e09b5
+codex/workstream-c-readonly-consumer 81793290113a457ee8c038600639c3b8cbe78020
+feat/cache-exact-match-20261029 2211f35f177dc49ae73df63ece7a3383e5cc3a80
+feat/cache-queue-worker-20261029 91a09a8b9653861b338aaa752aece67de0934b7b
+feat/cache-status-api-20261029 674148993b84b53e9269279470ff20514e54bce5
+feat/five-dashboard-d-20261030 6cfa160c0df2c812cae4d94d451e83d8446e0e1b
+feat/independent-dom-engine-20261012 df29c74fb23d3092eb4c3fb69c93e19ec460fb39
+feat/saved-cache-detail-20261029 785e1a331df4156fc0962062bb020d4d96034ebe
+feat/saved-cache-status-panel-20261029 4e01c9249a1859066e7bd6525ac50bf3b92b7e28
+feat/saved-cache-worker-20261029 7f77bcf5af41ed8e132879a864f006d43bd1674a
+feat/saved-mtf-aggregation-20261029 d4aa75bc7b64836f91a94aef87d797d6f4c111ad
+feature/authenticated-experiment-view-20261109 47396a2f870681a10fad576e2a2492a515cb70db
+feature/cleanup-deadline-20261110 47530d81e8b6f297a060a206bea6f783ccd0702e
+feature/exact-loopback-resolver-20261110 2ab52f86aca6a38bd63c1fea71e12a80a2c2ddd9
+feature/fresh-render-bootstrap-20261109 7b861f3de304fe3ad3cbacec9e142fc5c9117e70
+feature/fresh-render-diagnostics-20261110 458de55b7170d23f2e7ab3a5d72597b2a0124653
+feature/fresh-render-harness-20261109 c44bc15eb64507de75fdaf144851cab2ab639c59
+feature/fresh-render-pathcheck-env-20261109 161ea1e0fc3a3a4cd64783b0e111e1e119e14d71
+feature/gateway-query-v2-chart-20261107 b70725220eed43e371a3c08f1c87fcabd984a45d
+feature/preview-benchmark-disposal-20261110 e23abe3345379e41f979695136fd1261e3cbd238
+feature/scientific-read-prep-20261110 8599630158bc889379d9b5088c11a0457dd6672c
+feature/scientific-read-recovery-20261110 dc810b03c3accf0e6f28fca1d5068f4171bb909d
+feature/source-owned-gateways dd1663c79290f2d16c292b7fde1e3a4122acb604
+feature/target-adapter-result-20261109 22e6e7230d2f66fd22dda648a77910579812bd60
+feature/terminan-gateway-artifacts-20261107 8eef1a256081d987ff7c1b4024efe2cb16048680
+feature/terminan-operations-dashboard-20261107 c752dff751d964c57daf3b3afe4987ea3377839b
+feature/terminan-sync-v1-20261106 10e07ef108d155b9ca2278eec6a8361cb92fa488
+fix/cache-lookup-scale-20261029 dae98726caca4d939e34a4ff16e3ebaee2ade69f
+fix/r2-harness-fail-closed-20261026 a10c092825442262149a29e59ea041c6ef5cacc9
+fix/r3-browser-fail-closed-20261027 d5a8342168fd8b55c110d5aa7b9b619ae2c97e32
+fix/r3-child-transport-health-20261026 3ed51d908b80a0fa9fee5d72999ca2184f309bec
+fix/saved-companion-cutoff-window-20261029 e7993f9bb96b58b6196e6bb1d4363b5f4836fbd3
+fix/saved-companion-optional-volume-20261029 59661239469a030c2fdb235c1bc5b4816e49ff88
+fix/saved-timeframe-pan-20261029 54015cebeb722ddaaa06fe4fcfc40719b0cb5cf7
+gpt/d-meta-book-spread-parity-round2 9846eef2d504ef3d57572b6bd6a26b370a056db1
+gpt/d-qualified-partial-read-round2 380c9af8a4da5feb5d7adf26dd8e1d54316409cc
+gpt/d-round26-v2-status-matrix cb11788144a9827d5ea7a2e1342c31520c7145dc
+gpt/d-round27-mtf-qualified-chart 6e4a39c185d51eeab37f004964655da3b8dd938b
+gpt/d-round28-b-rollup-consumer 78da418ac31acad0f750b98e3b89ea511cefad51
+gpt/d-round29-historical-precision c40740b8ac8104efff9bf9ca9e3e3b6db37a4ddd
+gpt/d-round30-decimal-contract f4ffbe2913dee0a9987f8b9ad68f2b7df5ad360f
+gpt/d-round31-historical-asof-ui bcdf3287a47e60f6c50022adce7651bcb51e587f
+gpt/d-round32-b308-source-roundtrip 3608e41b90b2dbf7a80d7daa86582a2440e11330
+gpt/d-round33-browser-fix-b309-cohort fd6a3f1dfa8ee832a51180410cb9920b8766c0a8
+gpt/d-round34-qualified-browser-positive 8e5196840848d0991706cbbd4d782c58e3e7f719
+gpt/d-strategy-custody-20261126 61aa7e17d440ce4d5a7d372cedcedfe47e3144de
+integration/math-lab-tab-v1-20261029 d10d5a0e2f00fcd68e284d2b6e743f61430997c9
+integration/physical-g0-20261026 0ad0f36edce2ac7717c753d35ebe113dc6334fd0
+integration/r2-synthetic-preview-20261026 7ff974b3b2db694e4b8e4d044cf0844b5d384fc4
+integration/r3-measured-stress-20261026 f401c2dda46ff38ee14004bdbb566fe0a3881014
+integration/r4-offline-session-20261027 dee5f91cb68061827e16335bed5d331d96e52b88
+integration/ready-source-boundary-20261029 a2019e83d456ef2b6b2d52608b26322b36d402e3
+integration/real-history-readonly-discovery-20261029 edec13f238052cca12f66ce8fb7a46b92bf63910
+integration/saved-data-adapters-20261029 92de4dfc899eb7812c205c0895c6510d2174fac5
+integration/strattester-strategy-ownership-p1-20261119 66217c11f6fb046deba91d10dacaf1871e8b6ee7
+integration/supervisor-status-consumer-v1 defc5e53fd2ff902380cd2b24dbbced0b54b4103
+integration/unified-runtime-20261030 88161de6344f6e6abb03c1fa728c96bd831dc845
+integration/unified-workspaces-20261030 1bc9bf20d18ea371cdacdd974762bad20edf907d
+integration/windows-local-launch-20261030 c0faa4778cb21d929d910a0186b039b013a63936
+math-universe/r10-s-memory-binding 33923ebfa9e66b7fd3a2ff526176fd4cd65538b5
+math-universe/r14-s-memory-admission d790bd42616de4712426127b55505751625fddcb
+math-universe/r25-s-nested-authority 1be226a85245999285f0e83059612fc576f9bfd3
+mission1/composed-terminan-20261031 7f23e746a3a52163c3065975ff02d6a7ae790129
+mission3/runtime-dashboard-20261031 7ed3708df53c8850fd11fc8331440bdfee99aa3e
+review/r41-terminan-absorption 5d1e5a72950b663f577a08ae3e7e4ac748d4641d
+security/pin-r4-test-actions-20261118 28227205723c23dcbea2a9a4b7b3a52e99d44b46
+ui/main-navigation-tabs-20261030 75a8fdb72cd8b7f712f2f421c576901e965d8f32
+ui/r4-dom-footprint-layout-20261029 7dbc418fa8d41f40ef90db42ace188ff84d15791
+ui/saved-candle-click-sync-20261029 69febde9f1f6f465826e16e6d5691c4cf6745561
+ui/saved-linked-candle-companion-20261029 36dc4d7bfdb7b9e7b8ba8ecc6ee2fc91e50a2e33
+ui/saved-linked-replay-20261029 0093ae02d9a4c7bba534a2a9e91886fe73ffc404
+ui/saved-price-aligned-footprint-20261029 93a68430d2c6222abe601328830349b8ce96c57c
+ui/saved-shared-time-window-20261029 df922d8d39b23a4692d2803c5e03218392538a12
+ui/unified-theme-20261030 c08de12dbee5bcb64efe91641438efcdf9e96796
+LIST
+echo "deleting ${#del[@]} branches"
+git push origin --delete "${del[@]}"
